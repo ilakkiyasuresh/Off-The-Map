@@ -49,6 +49,9 @@ function render(e: MEvent): string {
   }
 }
 
+/** True when the user asked the OS for less motion. */
+const prefersReducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
 export interface ReplayHandle { jumpTo: (id: number) => void }
 
 interface Props { events: MEvent[]; sessionId: string | null }
@@ -70,6 +73,7 @@ export const Replay = forwardRef<ReplayHandle, Props>(function Replay({ events, 
       convertEol: false,
       scrollback: 5000,
       disableStdin: true,
+      screenReaderMode: true, // mirrors terminal text into an accessible buffer for screen readers
     });
     const f = new FitAddon();
     t.loadAddon(f);
@@ -145,24 +149,29 @@ export const Replay = forwardRef<ReplayHandle, Props>(function Replay({ events, 
         t.write(render(e));
         rendered.current = e.id;
       }
-      host.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      host.current?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "nearest" });
     },
   }), [events]);
 
   return (
     <div className="replay">
-      <div className="replay-bar">
-        <button onClick={play} disabled={!events.length}>▶ Replay from start</button>
-        <button onClick={() => { reset(); setMode("live"); }} className={mode === "live" ? "on" : ""}>● Live</button>
-        <label className="muted">speed
-          <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
-            {[1, 2, 4, 8].map((s) => <option key={s} value={s}>{s}×</option>)}
-          </select>
-        </label>
-        <span className="muted right">{mode === "playing" ? "replaying…" : mode === "paused" ? "paused at evidence" : "live"}</span>
-        {sessionId && <a className="muted" href={`/api/sessions/${sessionId}/cast`}>asciicast ⤓</a>}
+      <div className="replay-bar" role="toolbar" aria-label="Replay controls">
+        <button type="button" onClick={play} disabled={!events.length}><span aria-hidden="true">▶ </span>Replay from start</button>
+        <button type="button" onClick={() => { reset(); setMode("live"); }} className={mode === "live" ? "on" : ""} aria-pressed={mode === "live"}>
+          <span aria-hidden="true">● </span>Live
+        </button>
+        <label className="muted" htmlFor="replay-speed">speed</label>
+        <select id="replay-speed" value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
+          {[1, 2, 4, 8].map((s) => <option key={s} value={s}>{s}×</option>)}
+        </select>
+        <span className="muted right" role="status" aria-live="polite">{mode === "playing" ? "replaying…" : mode === "paused" ? "paused at evidence" : "live"}</span>
+        {sessionId && (
+          <a className="muted" href={`/api/sessions/${sessionId}/cast`} download>
+            asciicast<span aria-hidden="true"> ⤓</span><span className="sr-only"> (download terminal recording)</span>
+          </a>
+        )}
       </div>
-      <div ref={host} className="term" />
+      <div ref={host} className="term" role="region" aria-label="Attacker terminal: what the attacker typed and saw" />
     </div>
   );
 });

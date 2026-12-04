@@ -6,10 +6,10 @@
 <div class="card"><div class="muted">Nightly backup</div><div class="stat warn">Stale</div><div class="muted">last ok 3 days ago · <a href="/db/export?table=customers">run export</a></div></div>
 <div class="card"><div class="muted">Prod DB</div><div class="stat ok">Healthy</div><div class="muted">{{ host }}.corp.lan · MySQL 8.0.35</div></div>
 </div>
-<div class="card"><h2>Quick links</h2>
+<nav class="card" aria-label="Quick links"><h2>Quick links</h2>
 <ul><li><a href="/db">Database browser (acme_prod)</a></li><li><a href="/db/export?table=customers">Export customers backup (.sql)</a></li>
-<li><a href="/admin/settings">Deployment settings &amp; SSH access</a></li></ul></div>
-<div class="card"><h2>Recent activity</h2><table><tr><th>Time</th><th>User</th><th>Action</th></tr>
+<li><a href="/admin/settings">Deployment settings &amp; SSH access</a></li></ul></nav>
+<div class="card"><h2>Recent activity</h2><table><caption class="sr-only">Recent admin activity</caption><tr><th scope="col">Time</th><th scope="col">User</th><th scope="col">Action</th></tr>
 <tr><td>09:12</td><td>priya.iyer</td><td>Rotated razorpay key</td></tr><tr><td>Yesterday</td><td>deploy</td><td>Deployed build 4.12.7</td></tr>
 <tr><td>Yesterday</td><td>admin</td><td>Exported payments (Q3)</td></tr></table></div>
 </div>{% endblock %}

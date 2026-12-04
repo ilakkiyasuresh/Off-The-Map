@@ -1,9 +1,9 @@
 {% extends "base.html" %}{% block body %}<div class="wrap">
 <h1>Database · acme_prod</h1>
-<div class="card"><h2>Tables</h2><table><tr><th>Table</th><th>Rows</th><th></th></tr>
+<div class="card"><h2>Tables</h2><table><caption class="sr-only">Tables in acme_prod</caption><tr><th scope="col">Table</th><th scope="col">Rows</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
 {% for t in tables %}<tr><td><a href="/db/table/{{t.name}}">{{t.name}}</a></td><td>{{"{:,}".format(t.rows)}}</td>
-<td><a class="btn gray" href="/db/table/{{t.name}}">Browse</a> <a class="btn" href="/db/export?table={{t.name}}">Export .sql</a></td></tr>{% endfor %}
+<td><a class="btn gray" href="/db/table/{{t.name}}" aria-label="Browse {{t.name}}">Browse</a> <a class="btn" href="/db/export?table={{t.name}}" aria-label="Export {{t.name}} as .sql">Export .sql</a></td></tr>{% endfor %}
 </table></div>
-<div class="card"><h2>SQL query</h2><form method="post" action="/db/query"><textarea name="q" rows="3">SELECT * FROM customers LIMIT 10;</textarea>
-<div style="margin-top:8px"><button class="btn">Run</button> <span class="muted">read-only user ops_ro</span></div></form></div>
+<div class="card"><h2>SQL query</h2><form method="post" action="/db/query"><label for="q" class="sr-only">SQL query</label><textarea id="q" name="q" rows="3">SELECT * FROM customers LIMIT 10;</textarea>
+<div style="margin-top:8px"><button type="submit" class="btn">Run</button> <span class="muted">read-only user ops_ro</span></div></form></div>
 </div>{% endblock %}

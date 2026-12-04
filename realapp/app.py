@@ -6,6 +6,7 @@ login attempt with it always fails and raises a CRITICAL event in the engine.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
+import html
 import json
 import os
 import threading
@@ -15,24 +16,26 @@ ENGINE = os.environ.get("OTM_ENGINE_URL", "http://engine:8000")
 KEY = os.environ.get("OTM_INTERNAL_KEY", "change-me")
 HONEY_USER = os.environ.get("OTM_HONEYTOKEN_USER", "svc_payroll_admin")
 
-STYLE = ("<style>body{font:15px system-ui;background:#f8fafc;margin:0}div.c{max-width:560px;margin:80px auto;background:#fff;"
+STYLE = ("<style>body{font:15px system-ui;background:#f8fafc;margin:0}.c{display:block;max-width:560px;margin:80px auto;background:#fff;"
          "border:1px solid #e2e8f0;border-radius:8px;padding:28px}label{display:block;margin:12px 0 4px;color:#475569}"
          "input{width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:6px;box-sizing:border-box}"
          "button{margin-top:16px;padding:9px 18px;background:#0f172a;color:#fff;border:0;border-radius:6px}"
-         ".err{color:#b91c1c;margin-top:12px}</style>")
+         ".err{color:#b91c1c;margin-top:12px}h1{font-size:1.5em}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #2563eb;outline-offset:2px}</style>")
 
-PAGE = ("<!doctype html><html><head><meta charset=utf-8><title>Acme Payroll</title>" + STYLE + "</head><body><div class=c>"
-        "<h2>Acme Payroll &middot; production</h2><p>This is the real application Off The Map protects.\n"
-        "If you can read this, your address is not blocked.</p><p><a href=/login>Staff sign in</a></p></div></body></html>").encode()
+PAGE = ("<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">"
+        "<title>Acme Payroll</title>" + STYLE + "</head><body><main class=c>"
+        "<h1>Acme Payroll &middot; production</h1><p>This is the real application Off The Map protects.\n"
+        "If you can read this, your address is not blocked.</p><p><a href=/login>Staff sign in</a></p></main></body></html>").encode()
 
 
 def login_page(error: str = "") -> bytes:
-    err = f"<div class=err>{error}</div>" if error else ""
-    return ("<!doctype html><html><head><meta charset=utf-8><title>Sign in &middot; Acme Payroll</title>" + STYLE + "</head><body>"
-            "<div class=c><h2>Acme Payroll &middot; sign in</h2><form method=post action=/login>"
-            "<label>Username</label><input name=username autocomplete=username>"
-            "<label>Password</label><input name=password type=password autocomplete=current-password>"
-            f"<button>Sign in</button>{err}</form></div></body></html>").encode()
+    err = f"<div class=err role=alert>{html.escape(error)}</div>" if error else ""
+    return ("<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">"
+            "<title>Sign in &middot; Acme Payroll</title>" + STYLE + "</head><body>"
+            "<main class=c><h1>Acme Payroll &middot; sign in</h1><form method=post action=/login>"
+            "<label for=username>Username</label><input id=username name=username autocomplete=username required>"
+            "<label for=password>Password</label><input id=password name=password type=password autocomplete=current-password required>"
+            f"<button type=submit>Sign in</button>{err}</form></main></body></html>").encode()
 
 
 def report_honeytoken(src_ip: str, username: str, password: str, user_agent: str):

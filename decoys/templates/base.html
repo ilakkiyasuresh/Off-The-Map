@@ -14,18 +14,23 @@ h1{font-size:20px;margin:0 0 12px}h2{font-size:16px;margin:0 0 10px}
 table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px solid #e5e7eb;padding:6px 8px;text-align:left;white-space:nowrap}
 th{background:#f3f4f6;font-weight:600}tr:hover td{background:#f9fafb}
 .btn{display:inline-block;background:#1d4ed8;color:#fff;border:0;border-radius:4px;padding:7px 14px;font-size:13px;cursor:pointer}
-.btn.gray{background:#6b7280}.muted{color:#6b7280;font-size:12px}
+.btn.gray{background:#4b5563}.muted{color:#5b6472;font-size:12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
-.stat{font-size:24px;font-weight:700}.ok{color:#059669}.warn{color:#b45309}
+.stat{font-size:24px;font-weight:700}.ok{color:#047857}.warn{color:#b45309}
 code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}pre{background:#0b1220;color:#d1d5db;padding:12px;border-radius:4px;overflow:auto}
 textarea{width:100%;font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:8px;border:1px solid #cbd5e1;border-radius:4px}
 .err{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:8px 10px;border-radius:4px;margin-bottom:10px}
 .scroll{overflow-x:auto}
+a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.skip{position:absolute;left:8px;top:-40px;background:#fff;color:#1d4ed8;padding:6px 10px;border-radius:4px;z-index:10}.skip:focus{top:8px}
+label{font-weight:500}
 </style></head><body>
-{% if user %}<div class="top"><div class="brand">ACME <span>Ops Console</span></div>
-<nav><a href="/admin" class="{{'on' if page=='home'}}">Overview</a><a href="/db" class="{{'on' if page=='db'}}">Database</a>
-<a href="/admin/settings" class="{{'on' if page=='settings'}}">Deployment</a></nav>
-<div class="who">signed in as <b>{{user}}</b> · <a href="/logout" style="color:#93c5fd">logout</a></div></div>{% endif %}
-{% block body %}{% endblock %}
-<div class="wrap muted">Acme Corp internal · build 4.12.7-prod · ops-web-02</div>
+<a class="skip" href="#content">Skip to content</a>
+{% if user %}<header class="top"><div class="brand">ACME <span>Ops Console</span></div>
+<nav aria-label="Main"><a href="/admin" class="{{'on' if page=='home'}}"{% if page=='home' %} aria-current="page"{% endif %}>Overview</a><a href="/db" class="{{'on' if page=='db'}}"{% if page=='db' %} aria-current="page"{% endif %}>Database</a>
+<a href="/admin/settings" class="{{'on' if page=='settings'}}"{% if page=='settings' %} aria-current="page"{% endif %}>Deployment</a></nav>
+<div class="who">signed in as <b>{{user}}</b> · <a href="/logout" style="color:#93c5fd">logout</a></div></header>{% endif %}
+<main id="content">{% block body %}{% endblock %}</main>
+<footer class="wrap muted">Acme Corp internal · build 4.12.7-prod · ops-web-02</footer>
 </body></html>

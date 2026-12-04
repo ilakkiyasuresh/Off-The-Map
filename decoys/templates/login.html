@@ -2,12 +2,12 @@
 {% block body %}
 <div style="min-height:80vh;display:flex;align-items:center;justify-content:center">
 <form method="post" action="/login" class="card" style="width:340px">
-<div style="font-weight:700;font-size:18px;color:#0f2a4a;margin-bottom:4px">ACME Ops Console</div>
+<h1 style="font-weight:700;font-size:18px;color:#0f2a4a;margin:0 0 4px">ACME Ops Console</h1>
 <div class="muted" style="margin-bottom:16px">Authorized personnel only. Activity is monitored.</div>
-{% if err %}<div class="err">{{err}}</div>{% endif %}
-<label>Username<br><input name="username" autocomplete="username" style="width:100%;padding:8px;margin:4px 0 12px;border:1px solid #cbd5e1;border-radius:4px"></label>
-<label>Password<br><input name="password" type="password" autocomplete="current-password" style="width:100%;padding:8px;margin:4px 0 16px;border:1px solid #cbd5e1;border-radius:4px"></label>
-<button class="btn" style="width:100%">Sign in</button>
+{% if err %}<div class="err" role="alert">{{err}}</div>{% endif %}
+<label for="username">Username</label><input id="username" name="username" autocomplete="username" required style="width:100%;padding:8px;margin:4px 0 12px;border:1px solid #cbd5e1;border-radius:4px;display:block">
+<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required style="width:100%;padding:8px;margin:4px 0 16px;border:1px solid #cbd5e1;border-radius:4px;display:block">
+<button type="submit" class="btn" style="width:100%">Sign in</button>
 <div class="muted" style="margin-top:12px">Forgot password? Contact it-helpdesk@acmecorp.io</div>
 </form></div>
 {% endblock %}
