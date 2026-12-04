@@ -6,11 +6,11 @@
   (needs NET_ADMIN). Without NET_ADMIN it falls back to refusing connections in the proxy.
 """
 import asyncio
+import contextlib
 import json
 import logging
 import os
 import subprocess
-import time
 
 import aiohttp
 from aiohttp import web
@@ -21,7 +21,8 @@ log = logging.getLogger("otm.gateway")
 ENGINE = os.environ.get("OTM_ENGINE_URL", "http://engine:8000")
 KEY = os.environ.get("OTM_INTERNAL_KEY", "change-me")
 ROUTES = os.environ.get("GATEWAY_ROUTES", "80=http:realapp:8000,8080=http:decoy-web:8080,2222=tcp:decoy-ssh:2222,445=tcp:decoy-smb:4445")
-HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers", "transfer-encoding", "upgrade", "host", "content-length"}
+HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
+       "transfer-encoding", "upgrade", "host", "content-length"}
 
 blocked: dict = {}        # ip -> block id
 refused_count: dict = {}  # ip -> refused connections (proxy mode)
@@ -30,7 +31,7 @@ MODE = "proxy"
 
 def nft(*args, check=True, json_out=False):
     cmd = ["nft"] + (["-j"] if json_out else []) + list(args)
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True)  # noqa: S603 - fixed binary, args built from validated IPs
     if check and r.returncode != 0:
         raise RuntimeError(r.stderr.strip())
     return r.stdout
@@ -169,10 +170,8 @@ async def pipe(r, w):
     except Exception:
         pass
     finally:
-        try:
+        with contextlib.suppress(Exception):
             w.close()
-        except Exception:
-            pass
 
 
 def tcp_handler(upstream: str, listen_port: int):

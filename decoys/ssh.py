@@ -15,10 +15,9 @@ import socket
 import time
 
 import asyncssh
-
 import bait
-from client import emit, emit_wait, improvise, mint_token
 import persona
+from client import emit, emit_wait, improvise, mint_token
 from fakefs import HOSTNAME, FakeFS
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -218,7 +217,8 @@ class Shell:
                 out.append("  ".join(names) + "\n")
         return "".join(out)
 
-    c_ll = lambda self, a, i: self.c_ls(["-alF"] + a, i)
+    def c_ll(self, a, i):
+        return self.c_ls(["-alF"] + a, i)
     c_dir = c_ls
 
     def _read(self, t):
@@ -289,7 +289,7 @@ class Shell:
             rx = re.compile(re.escape(pat), re.I if "i" in flags else 0)
         out = []
         if not targets and i is not None:
-            return "".join(l for l in i.splitlines(True) if bool(rx.search(l)) != ("v" in flags))
+            return "".join(ln for ln in i.splitlines(True) if bool(rx.search(ln)) != ("v" in flags))
         recursive = "r" in flags or "R" in flags
         for t in targets or ["."]:
             root = self.p(t)
@@ -722,7 +722,7 @@ async def handle_conn(sock: socket.socket, addr, key):
                     sock.close()
                     return
                 hdr += ch
-        except asyncio.TimeoutError:
+        except TimeoutError:
             sock.close()
             return
         parts = hdr.decode(errors="replace").split()

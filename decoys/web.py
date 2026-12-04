@@ -7,13 +7,12 @@ import re
 import secrets
 from pathlib import Path
 
-from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
-from fastapi.templating import Jinja2Templates
-
 import bait
 import persona
 from client import emit, mint_token
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.templating import Jinja2Templates
 
 DECOY = "web"
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)

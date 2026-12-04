@@ -4,13 +4,13 @@ It also carries one honeytoken: a planted admin account (OTM_HONEYTOKEN_USER, de
 whose credentials are left in places only an intruder would read. Nobody legitimate ever uses it, so any
 login attempt with it always fails and raises a CRITICAL event in the engine.
 """
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs
 import html
 import json
 import os
 import threading
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
 ENGINE = os.environ.get("OTM_ENGINE_URL", "http://engine:8000")
 KEY = os.environ.get("OTM_INTERNAL_KEY", "change-me")
@@ -20,7 +20,8 @@ STYLE = ("<style>body{font:15px system-ui;background:#f8fafc;margin:0}.c{display
          "border:1px solid #e2e8f0;border-radius:8px;padding:28px}label{display:block;margin:12px 0 4px;color:#475569}"
          "input{width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:6px;box-sizing:border-box}"
          "button{margin-top:16px;padding:9px 18px;background:#0f172a;color:#fff;border:0;border-radius:6px}"
-         ".err{color:#b91c1c;margin-top:12px}h1{font-size:1.5em}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #2563eb;outline-offset:2px}</style>")
+         ".err{color:#b91c1c;margin-top:12px}h1{font-size:1.5em}"
+         "a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #2563eb;outline-offset:2px}</style>")
 
 PAGE = ("<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">"
         "<title>Acme Payroll</title>" + STYLE + "</head><body><main class=c>"

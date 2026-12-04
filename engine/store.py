@@ -149,13 +149,26 @@ class Store:
     def list_sessions(self, limit=100):
         return [self.session_dict(r) for r in self._q("SELECT * FROM sessions ORDER BY last_seen DESC LIMIT ?", (limit,))]
 
-    def update_session(self, sid: str, **fields):
+    def _safe_cols(self, table: str, fields: dict) -> str:
+        """`col=?, ...` for an UPDATE, after checking every name is a real column of `table`.
+
+        Column names cannot be bound as SQL parameters, so they are whitelisted against the schema
+        instead; values are always bound."""
+        with self.lock:
+            known = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
+        bad = set(fields) - known
+        if bad:
+            raise ValueError(f"unknown {table} column(s): {sorted(bad)}")
+        return ", ".join(f"{k}=?" for k in fields)
+
+    def update_session(self, sid: str, **fields) -> None:
+        """Update named columns of one session (lists and dicts are stored as JSON)."""
         if not fields:
             return
-        cols = ", ".join(f"{k}=?" for k in fields)
+        cols = self._safe_cols("sessions", fields)
         vals = [json.dumps(v) if isinstance(v, (list, dict)) else v for v in fields.values()]
         with self.lock:
-            self.db.execute(f"UPDATE sessions SET {cols} WHERE id=?", (*vals, sid))
+            self.db.execute(f"UPDATE sessions SET {cols} WHERE id=?", (*vals, sid))  # noqa: S608 - columns whitelisted
 
     # ---------- events ----------
     def add_event(self, *, ts, session_id, src_ip, decoy, kind, severity, summary, payload, techniques, fingerprint=None) -> dict:
@@ -264,10 +277,13 @@ class Store:
             out.append(d)
         return out
 
-    def update_block(self, bid, **fields):
-        cols = ", ".join(f"{k}=?" for k in fields)
+    def update_block(self, bid: int, **fields) -> None:
+        """Update named columns of one block rule."""
+        if not fields:
+            return
+        cols = self._safe_cols("blocks", fields)
         with self.lock:
-            self.db.execute(f"UPDATE blocks SET {cols} WHERE id=?", (*fields.values(), bid))
+            self.db.execute(f"UPDATE blocks SET {cols} WHERE id=?", (*fields.values(), bid))  # noqa: S608 - columns whitelisted
 
     # ---------- dossiers ----------
     def save_dossier(self, session_id, source, event_count, data):
@@ -301,5 +317,5 @@ class Store:
     def reset(self):
         with self.lock:
             for t in ("events", "sessions", "tokens", "blocks", "dossiers"):
-                self.db.execute(f"DELETE FROM {t}")
+                self.db.execute(f"DELETE FROM {t}")  # noqa: S608 - fixed table names
             self.db.execute("DELETE FROM sqlite_sequence")

@@ -42,7 +42,7 @@ def update(prof: dict, ev: dict):
 
 def cadence(prof: dict):
     t = sorted(prof["t"])
-    gaps = [b - a for a, b in zip(t, t[1:]) if 0 < b - a < 120]
+    gaps = [b - a for a, b in zip(t, t[1:], strict=False) if 0 < b - a < 120]
     return statistics.median(gaps) if len(gaps) >= 3 else None
 
 

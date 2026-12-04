@@ -22,11 +22,11 @@ def customers(n=40, seed="acme"):
     base = datetime(2022, 1, 1)
     rows = []
     for i in range(1, n + 1):
-        f, l = r.choice(FIRST), r.choice(LAST)
+        first, last = r.choice(FIRST), r.choice(LAST)
         rows.append({
             "id": 1000 + i,
-            "name": f"{f} {l}",
-            "email": f"{f.lower()}.{l.lower()}{r.randint(1, 99)}@{r.choice(['gmail.com', 'outlook.com', 'yahoo.co.in', 'acmecorp.io'])}",
+            "name": f"{first} {last}",
+            "email": f"{first.lower()}.{last.lower()}{r.randint(1, 99)}@{r.choice(['gmail.com', 'outlook.com', 'yahoo.co.in', 'acmecorp.io'])}",
             "phone": f"+91 9{r.randint(100000000, 999999999)}",
             "city": r.choice(CITIES),
             "plan": r.choice(PLANS),

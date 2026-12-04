@@ -82,7 +82,8 @@ def probe():
         out, _ = run("ls -la /var/log")
         check("3. /var/log is past-dated", "Nov" in out or "Oct" in out or "2023" in out)
         times = [run("echo hi")[1] for _ in range(6)]
-        check("3. reply jitter 50-400 ms", min(times) >= 50 and max(times) - min(times) > 20 and max(times) < 1500, ", ".join(f"{x:.0f}" for x in times) + " ms")
+        jitter_ok = min(times) >= 50 and max(times) - min(times) > 20 and max(times) < 1500
+        check("3. reply jitter 50-400 ms", jitter_ok, ", ".join(f"{x:.0f}" for x in times) + " ms")
         c.close()
     guard("3. SSH realism", ssh)
 
@@ -109,7 +110,8 @@ def probe():
     guard("1. honeytoken", honey)
 
     def aws():
-        r = requests.get(ENGINE + "/aws/", headers={"Authorization": "AWS4-HMAC-SHA256 Credential=AKIAAAAAAAAAAAAAAAAA/20261204/us-east-1/s3/aws4_request"}, timeout=5)
+        unknown_key = "AWS4-HMAC-SHA256 Credential=AKIAAAAAAAAAAAAAAAAA/20261204/us-east-1/s3/aws4_request"
+        r = requests.get(ENGINE + "/aws/", headers={"Authorization": unknown_key}, timeout=5)
         check("5. fake AWS endpoint answers AccessDenied", r.status_code == 403 and "AccessDenied" in r.text, f"HTTP {r.status_code}")
     guard("5. aws endpoint", aws)
 
@@ -138,7 +140,8 @@ def full_check():
 
     aws = [e for e in ev if e["kind"] == "canary_aws"]
     if aws:
-        tok = next((t for t in requests.get(f"{ENGINE}/api/tokens", headers=API_HEADERS, timeout=5).json() if t["token"] == aws[0]["payload"]["token"]), None)
+        all_tokens = requests.get(f"{ENGINE}/api/tokens", headers=API_HEADERS, timeout=5).json()
+        tok = next((t for t in all_tokens if t["token"] == aws[0]["payload"]["token"]), None)
         check("5. AWS alert linked to the session that stole the keys", tok and aws[0]["session_id"] == tok["session_id"],
               aws[0]["summary"][:90])
         check("5. AWS alert is CRITICAL", aws[0]["severity"] == "critical")

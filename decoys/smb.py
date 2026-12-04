@@ -9,17 +9,18 @@ The gateway forwards the attacker with a PROXY v1 header (like SSH). impacket ca
 small front listener strips it, remembers which local port belongs to which real IP, and relays to
 impacket on 127.0.0.1.
 """
+import contextlib
 import logging
 import os
 import secrets
 import socket
 import threading
-import time
 
 import httpx
-from impacket import smb3structs as smb2, smbserver
-from impacket.smbserver import SimpleSMBServer
+from impacket import smb3structs as smb2
+from impacket import smbserver
 from impacket.dcerpc.v5.rpcrt import DCERPCServer
+from impacket.smbserver import SimpleSMBServer
 
 
 # impacket's built-in RPC services (srvsvc for share listing, wkssvc) serve ONE client at a time: a single
@@ -38,10 +39,8 @@ def _rpc_serve_one(worker):
     except Exception:
         pass
     finally:
-        try:
+        with contextlib.suppress(OSError):
             worker._clientSock.close()
-        except OSError:
-            pass
 
 
 def _rpc_threaded_run(self):
@@ -255,10 +254,8 @@ def relay(a: socket.socket, b: socket.socket):
         pass
     finally:
         for s in (a, b):
-            try:
+            with contextlib.suppress(OSError):
                 s.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
 
 
 def handle_front(client: socket.socket, addr):

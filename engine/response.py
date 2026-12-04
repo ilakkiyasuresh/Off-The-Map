@@ -1,4 +1,5 @@
 """Block-rule generator with safety checks. One rule, several firewall dialects."""
+import contextlib
 import ipaddress
 import json
 import os
@@ -11,10 +12,8 @@ def _cidrs(env: str) -> list:
     for part in os.environ.get(env, "").split(","):
         part = part.strip()
         if part:
-            try:
+            with contextlib.suppress(ValueError):
                 out.append(ipaddress.ip_network(part, strict=False))
-            except ValueError:
-                pass
     return out
 
 

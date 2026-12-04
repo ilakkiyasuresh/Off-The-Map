@@ -1,0 +1,31 @@
+# Python lint/format settings for every service (engine, decoys, gateway, canary-dns, realapp, demo).
+target-version = "py312"
+line-length = 150
+extend-exclude = ["dashboard"]
+
+[lint]
+# pycodestyle, pyflakes, isort, bugbear, pyupgrade-lite, simplify, security (bandit)
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "S"]
+ignore = [
+  "S101",  # assert is used in tests
+  "S104",  # services bind 0.0.0.0 inside their containers on purpose
+  "S105", "S106",  # bait passwords and fake credentials are intentional (see SECURITY.md)
+  "S311",  # random is used for decoy realism (jitter, fake data), never for secrets
+  "UP007", "UP045",  # keep Optional[...] for readability
+  "SIM108",
+  "UP006", "UP035",  # typing.List/Dict kept for consistency with existing code
+]
+
+[lint.per-file-ignores]
+"demo/*" = ["S"]          # the scripted attacker deliberately does insecure things
+"**/tests/*" = ["S"]
+# Emulated Linux filesystem and command output: long literal lines and /tmp paths are fake file contents.
+"decoys/fakefs.py" = ["E501", "S108"]
+"decoys/ssh.py" = ["E501", "S108"]
+"decoys/bait.py" = ["S608"]  # writes a fake .sql dump as text, never executes SQL
+"decoys/smb.py" = ["S108", "S110", "E402"]  # impacket RPC patch must run before bait import; socket teardown
+"gateway/gateway.py" = ["S110"]  # proxy pipes close quietly when either side drops
+# Engine URL comes from our own compose config (http://engine:8000), never from user input.
+"canary-dns/dns_server.py" = ["S310"]
+"decoys/persona.py" = ["S310"]
+"realapp/app.py" = ["S310"]

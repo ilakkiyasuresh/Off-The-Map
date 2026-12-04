@@ -6,13 +6,14 @@
 2. dossier(): Gemini can also write the attacker dossier, through the same JSON schema and the same
    evidence-id validator as Claude.
 """
-from persona import PERSONA
 import json
 import logging
 import os
 import re
 import time
 from typing import Optional
+
+from persona import PERSONA
 
 log = logging.getLogger("otm.gemini")
 
@@ -42,7 +43,9 @@ def _generate(contents: str, config) -> str:
     try:
         return client().models.generate_content(model=MODEL, contents=contents, config=config).text or ""
     except Exception as exc:
-        if FALLBACK_MODEL and FALLBACK_MODEL != MODEL and ("404" in str(exc) or "not found" in str(exc).lower() or "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc)):
+        err = str(exc)
+        retryable = "404" in err or "not found" in err.lower() or "429" in err or "RESOURCE_EXHAUSTED" in err
+        if FALLBACK_MODEL and FALLBACK_MODEL != MODEL and retryable:
             log.warning("model %s unavailable (%s); using %s", MODEL, exc, FALLBACK_MODEL)
             return client().models.generate_content(model=FALLBACK_MODEL, contents=contents, config=config).text or ""
         raise
@@ -64,7 +67,8 @@ SHELL_SYSTEM = SHELL_SYSTEM.replace("ops-db-01", PERSONA["hostname"])  # rotatin
 
 
 # Anything that would reveal the decoy runs in a container is dropped (the shell then says "command not found").
-CONTAINER_SIGNS = re.compile(r"\.dockerenv|/docker/[0-9a-f]{12,}|/kubepods|docker-[0-9a-f]{12,}\.scope|/var/lib/docker/overlay2|^overlay\s+\S+\s+/\s", re.I | re.M)
+CONTAINER_SIGNS = re.compile(r"\.dockerenv|/docker/[0-9a-f]{12,}|/kubepods|docker-[0-9a-f]{12,}\.scope"
+                             r"|/var/lib/docker/overlay2|^overlay\s+\S+\s+/\s", re.I | re.M)
 
 SAFE_CHARS = re.compile(r"[^\x09\x0a\x20-\x7e -￿]")
 
