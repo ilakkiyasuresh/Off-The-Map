@@ -678,6 +678,7 @@ async def handle_process(process: asyncssh.SSHServerProcess):
         return out
 
     if process.command:  # ssh host 'cmd'
+        await asyncio.sleep(random.uniform(0.05, 0.4))  # same jitter as the interactive shell
         out = await run(process.command)
         process.stdout.write("" if out == "EXIT" else out)
         process.exit(0)

@@ -136,7 +136,7 @@ services:
     networks: [edge, mgmt]
 
   # The same attacker coming back from a NEW address (returning-attacker demo):
-  #   docker compose --profile demo run --rm attacker-return --fast
+  #   docker compose --profile demo run --rm attacker-return
   attacker-return:
     profiles: [demo]
     build: ./demo

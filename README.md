@@ -31,6 +31,7 @@ docker compose up --build         # one command, ~1-2 min the first time
 ./scripts/demo.sh --auto-block    # unattended rehearsal: the script clicks Block too
 ./scripts/demo.sh --fast          # no dramatic pauses
 ./scripts/reset.sh                # wipe demo data in 1 s
+./scripts/selftest.sh             # checks all features end to end (~3 min), prints PASS/FAIL per check
 ```
 
 The attacker runs in its own container (`docker compose --profile demo run --rm attacker`), so its
