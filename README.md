@@ -106,7 +106,7 @@ dashboard "Block" ─► engine block rule (+ safety checks) ─► gateway poll
   only text: nothing is executed, the decoy itself still has no internet, replies are cached per command, any
   reply that mentions honeypots/AI is discarded, and with no key it falls back to `command not found`. The
   replay marks those lines "improvised live by Gemini". Model: `GEMINI_MODEL` (default `gemini-3.6-flash`,
-  falls back to `gemini-2.5-flash` if that id is not available on the key).
+  falls back to `gemini-3.5-flash-lite` if that id is unavailable or over quota).
 - **Intent + ATT&CK.** A cheap-first rule table tags every event instantly and offline (~25 techniques).
   *Generate dossier* builds objective / skill / next likely move. With a key set, Claude (`claude-opus-5-5`)
   or Gemini enriches it through the same strict JSON schema (`DOSSIER_PROVIDER=auto|claude|gemini`), and a validator drops any technique whose cited event
