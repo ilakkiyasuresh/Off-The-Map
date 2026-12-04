@@ -15,19 +15,72 @@ mysql:x:113:118:MySQL Server,,,:/nonexistent:/bin/false
 ubuntu:x:1000:1000:Ubuntu:/home/ubuntu:/bin/bash
 deploy:x:1001:1001:CI deploy user,,,:/home/deploy:/bin/bash
 backup_svc:x:1002:1002::/home/backup_svc:/bin/sh
+priya:x:1003:1003:Priya Raman (DBA),,,:/home/priya:/bin/bash
+arjun:x:1004:1004:Arjun Mehta (SRE),,,:/home/arjun:/bin/bash
 """
 
 BASH_HISTORY = """cd ~/app
+git pull origin main
 docker compose pull
 docker compose up -d
+docker compose logs -f --tail 50 web
 mysql -u ops_ro -p acme_prod
 aws s3 ls s3://acme-prod-backups/
+aws s3 ls s3://acme-prod-backups/ --profile prod-backup | tail
 ./scripts/backup.sh
+ls -la backups/
+du -sh backups/*
 vim app/config.yml
 sudo systemctl restart nginx
-ls -la backups/
+curl -sI https://ops.acmecorp.io | head -3
+df -h
+free -m
+tail -n 100 /var/log/nginx/error.log
+crontab -l
+cd ~/scripts && ./backup.sh && cd -
+scp backups/acme_prod_2024-11-27.sql.gz backup_svc@fin-backup-02.corp.lan:/srv/backups/
+rm backups/acme_prod_2024-11-2*.sql.gz
+docker ps
+docker exec -it app-web-1 php artisan migrate:status
 exit
 """
+
+BACKUP_SVC_HISTORY = """mysqldump --single-transaction -h ops-db-01.corp.lan -u backup_svc acme_prod | gzip > /srv/backups/acme_prod.sql.gz
+ls -la /srv/backups
+exit
+"""
+
+DPKG_LOG = """2024-10-24 09:12:44 startup archives unpack
+2024-10-24 09:12:45 upgrade openssl:amd64 3.0.2-0ubuntu1.15 3.0.2-0ubuntu1.18
+2024-10-24 09:12:47 status installed openssl:amd64 3.0.2-0ubuntu1.18
+2024-11-06 06:31:02 upgrade mysql-server-8.0:amd64 8.0.35-0ubuntu0.22.04.1 8.0.39-0ubuntu0.22.04.1
+2024-11-06 06:31:40 status installed mysql-server-8.0:amd64 8.0.39-0ubuntu0.22.04.1
+2024-11-19 06:25:13 upgrade nginx:amd64 1.18.0-6ubuntu14.4 1.18.0-6ubuntu14.5
+2024-11-19 06:25:15 status installed nginx:amd64 1.18.0-6ubuntu14.5
+"""
+
+APT_HISTORY = """Start-Date: 2024-11-06  06:30:51
+Commandline: /usr/bin/unattended-upgrade
+Upgrade: mysql-server-8.0:amd64 (8.0.35-0ubuntu0.22.04.1, 8.0.39-0ubuntu0.22.04.1)
+End-Date: 2024-11-06  06:31:44
+
+Start-Date: 2024-11-19  06:25:02
+Commandline: /usr/bin/unattended-upgrade
+Upgrade: nginx:amd64 (1.18.0-6ubuntu14.4, 1.18.0-6ubuntu14.5)
+End-Date: 2024-11-19  06:25:16
+"""
+
+CLOUD_INIT_LOG = """2023-03-14 10:02:11,442 - util.py[DEBUG]: Cloud-init v. 23.1.1-0ubuntu0~22.04.1 running 'init-local'
+2023-03-14 10:02:12,918 - util.py[DEBUG]: Writing to /etc/hostname - wb: [644] 10 bytes
+2023-03-14 10:02:19,301 - cc_ssh.py[DEBUG]: Generating ssh host keys
+"""
+
+CRON_D = {
+    "/etc/cron.d/acme-backup": "# nightly prod backup (OPS-1874)\n0 2 * * * deploy /home/deploy/scripts/backup.sh >> /var/log/acme-backup.log 2>&1\n",
+    "/etc/cron.d/certbot": "0 */12 * * * root test -x /usr/bin/certbot && perl -e 'sleep int(rand(43200))' && certbot -q renew\n",
+    "/etc/cron.d/sysstat": "5-55/10 * * * * root command -v debian-sa1 > /dev/null && debian-sa1 1 1\n",
+    "/etc/cron.d/mysql-rotate": "30 3 * * 0 root /usr/local/sbin/rotate-binlogs.sh\n",
+}
 
 NOTES = """ops notes (deploy)
 ------------------
@@ -78,10 +131,14 @@ BASE = {
     "/etc/resolv.conf": "nameserver 10.0.4.2\nsearch corp.lan\n",
     "/etc/os-release": OS_RELEASE,
     "/etc/issue": "Ubuntu 22.04.4 LTS \\n \\l\n",
-    "/etc/crontab": "SHELL=/bin/sh\n17 * * * * root cd / && run-parts --report /etc/cron.hourly\n0 2 * * * deploy /home/deploy/scripts/backup.sh\n",
+    "/etc/crontab": "SHELL=/bin/sh\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n\n17 *\t* * *\troot    cd / && run-parts --report /etc/cron.hourly\n25 6\t* * *\troot\ttest -x /usr/sbin/anacron || ( cd / && run-parts --report /etc/cron.daily )\n47 6\t* * 7\troot\ttest -x /usr/sbin/anacron || ( cd / && run-parts --report /etc/cron.weekly )\n",
+    "/etc/cron.d": None, **CRON_D,
     "/etc/ssh": None,
     "/etc/ssh/sshd_config": "Port 22\nPermitRootLogin no\nPasswordAuthentication yes\n",
-    "/home/ubuntu": None,
+    "/home/ubuntu": None, "/home/priya": None, "/home/arjun": None,
+    "/home/backup_svc": None,
+    "/home/backup_svc/.profile": "# ~/.profile\n",
+    "/home/backup_svc/.bash_history": BACKUP_SVC_HISTORY,
     "/home/deploy": None,
     "/home/deploy/.bashrc": "# ~/.bashrc\nexport PATH=$PATH:/usr/local/bin\nalias ll='ls -alF'\n",
     "/home/deploy/.profile": "# ~/.profile\n[ -f ~/.bashrc ] && . ~/.bashrc\n",
@@ -98,13 +155,30 @@ BASE = {
     "/opt/acme/VERSION": "4.12.7\n",
     "/var/www": None, "/var/www/html": None,
     "/var/www/html/index.php": "<?php header('Location: /login'); ?>\n",
-    "/var/log": None, "/var/log/auth.log": "", "/var/backups": None,
+    "/var/log": None, "/var/log/auth.log": "", "/var/log/syslog": "", "/var/log/kern.log": "",
+    "/var/log/dpkg.log": DPKG_LOG, "/var/log/cloud-init.log": CLOUD_INIT_LOG,
+    "/var/log/apt": None, "/var/log/apt/history.log": APT_HISTORY,
+    "/var/log/nginx": None, "/var/log/nginx/access.log": "", "/var/log/nginx/error.log": "",
+    "/var/log/mysql": None, "/var/log/mysql/error.log": "",
+    "/var/log/acme-backup.log": "2024-12-03 02:00:01 backup start\n2024-12-03 02:07:44 uploaded acme_prod_2024-12-03.sql.gz (46.1 MiB)\n2024-12-04 02:00:01 backup start\n2024-12-04 02:07:52 uploaded acme_prod_2024-12-04.sql.gz (46.2 MiB)\n",
+    "/var/backups": None,
+    # not a container: no /.dockerenv, and PID 1 is systemd in the root cgroup
+    "/proc/1": None, "/proc/1/cgroup": "0::/init.scope\n", "/proc/self": None, "/proc/self/cgroup": "0::/user.slice/user-1001.slice/session-412.scope\n",
+    "/proc/1/comm": "systemd\n",
     "/proc/version": "Linux version 5.15.0-91-generic (buildd@lcy02-amd64-045) (gcc 11.4.0) #101-Ubuntu SMP\n",
     "/proc/cpuinfo": "processor\t: 0\nvendor_id\t: GenuineIntel\nmodel name\t: Intel(R) Xeon(R) Platinum 8259CL CPU @ 2.50GHz\ncpu cores\t: 2\n",
 }
 
-DENIED = ("/root", "/etc/shadow", "/home/ubuntu", "/var/log/auth.log")
-SIZES = {"/home/deploy/backups/acme_prod_2024-11-28.sql.gz": 48211337}
+DENIED = ("/root", "/etc/shadow", "/home/ubuntu", "/home/priya", "/home/arjun", "/var/log/auth.log", "/var/log/syslog",
+          "/var/log/kern.log", "/var/log/nginx", "/var/log/mysql")
+# believable last-modified times instead of one date for everything
+MTIMES = {"/home/deploy/.bash_history": "Dec  3 18:42", "/home/deploy/notes.txt": "Nov 14 11:05",
+          "/home/deploy/backups": "Dec  4 02:07", "/home/deploy/scripts/backup.sh": "Sep 30 16:20",
+          "/var/log/dpkg.log": "Nov 19 06:25", "/var/log/acme-backup.log": "Dec  4 02:07", "/etc/passwd": "Oct  2 09:41",
+          "/etc/crontab": "Mar 14  2023", "/home/backup_svc/.bash_history": "Oct 11 22:03"}
+_DATES = ["Mar 14  2023", "Aug  2  2023", "Jan 19  2024", "Jun  7  2024", "Sep 30 16:20", "Oct 24 09:12", "Nov  6 06:31", "Nov 28 02:14"]
+SIZES = {"/home/deploy/backups/acme_prod_2024-11-28.sql.gz": 48211337, "/var/log/auth.log": 1843211, "/var/log/syslog": 9927340,
+         "/var/log/kern.log": 211043}
 
 
 class FakeFS:
@@ -169,6 +243,13 @@ class FakeFS:
             return SIZES[p]
         v = self.files.get(p)
         return 4096 if v is None else len(v.encode("utf-8", "replace"))
+
+    def mtime(self, p):
+        if p in MTIMES:
+            return MTIMES[p]
+        if p.startswith("/home/deploy"):
+            return "Nov 28 02:14"
+        return _DATES[sum(map(ord, p)) % len(_DATES)]
 
     def walk(self, root):
         root = root.rstrip("/") or "/"

@@ -80,6 +80,8 @@ class Shell:
                     "LANG": "C.UTF-8", "PWD": self.cwd, "HOSTNAME": HOSTNAME}
         self.started = time.time()
         self.improv = {}  # command -> output improvised by Gemini (via the engine)
+        self.transcript = []  # (cmd, output) so Gemini keeps this session consistent
+        self.sid = f"{ip}-{int(self.started * 1000)}"
 
     def unknown_parts(self, line: str) -> list:
         """Simple commands in this line that the emulator has no handler for."""
@@ -112,7 +114,13 @@ class Shell:
         owner = "root" if not path.startswith("/home/deploy") else "deploy"
         if path.startswith("/home/deploy/.aws") or path.endswith((".txt", "credentials")) and "/." in path:
             perm = "-rw-------" if not isdir else "drwx------"
-        return f"{perm} 1 {owner:6} {owner:6} {self.fs.size(path):>8} Nov 28 02:14 {name}"
+        for home in ("priya", "arjun", "backup_svc", "ubuntu"):
+            if path == f"/home/{home}" or path.startswith(f"/home/{home}/"):
+                owner, perm = home, ("drwxr-x---" if isdir else perm)
+        if path.startswith("/var/log/") and path in self.fs.files and path.count("/") == 3 and self.fs.denied(path, "nobody"):
+            owner = "syslog" if not isdir else "root"
+            perm = "-rw-r-----" if not isdir else "drwxr-x---"
+        return f"{perm} 1 {owner:6} {owner:6} {self.fs.size(path):>8} {self.fs.mtime(path)} {name}"
 
     # ------------------------------------------------------------------ dispatcher
     def run_line(self, line: str) -> str:
@@ -421,20 +429,30 @@ class Shell:
         return "Linux\n"
 
     def c_uptime(self, a, i):
-        return " 14:02:11 up 41 days,  3:17,  1 user,  load average: 0.21, 0.18, 0.12\n"
+        return " 14:02:11 up 41 days,  3:17,  2 users,  load average: 0.21, 0.18, 0.12\n"
 
     def c_w(self, a, i):
-        return (" 14:02:11 up 41 days,  3:17,  1 user,  load average: 0.21, 0.18, 0.12\n"
+        return (" 14:02:11 up 41 days,  3:17,  2 users,  load average: 0.21, 0.18, 0.12\n"
                 "USER     TTY      FROM             LOGIN@   IDLE   JCPU   PCPU WHAT\n"
+                "priya    pts/1    10.0.9.44        11:48    2:13m  0.09s  0.09s mysql -u priya -p acme_prod\n"
                 f"{self.user:8} pts/0    {self.ip:16} 14:01    0.00s  0.02s  0.00s w\n")
 
     def c_who(self, a, i):
-        return f"{self.user}   pts/0        2024-12-04 14:01 ({self.ip})\n"
+        return (f"priya    pts/1        2024-12-04 11:48 (10.0.9.44)\n"
+                f"{self.user}   pts/0        2024-12-04 14:01 ({self.ip})\n")
 
     def c_last(self, a, i):
-        return (f"{self.user}   pts/0        {self.ip:16} Wed Dec  4 14:01   still logged in\n"
-                "deploy   pts/0        10.0.4.12        Thu Nov 28 02:10 - 02:31  (00:21)\n"
-                "ubuntu   pts/1        10.0.9.44        Mon Nov 25 11:02 - 11:40  (00:38)\n\nwtmp begins Fri Nov  1 00:00:01 2024\n")
+        return (f"{self.user:8} pts/0        {self.ip:16} Wed Dec  4 14:01   still logged in\n"
+                "priya    pts/1        10.0.9.44        Wed Dec  4 11:48   still logged in\n"
+                "deploy   pts/0        10.0.4.12        Wed Dec  4 02:00 - 02:08  (00:07)\n"
+                "arjun    pts/2        10.0.9.61        Tue Dec  3 19:12 - 20:40  (01:28)\n"
+                "deploy   pts/0        10.0.4.12        Tue Dec  3 18:30 - 18:43  (00:13)\n"
+                "priya    pts/1        10.0.9.44        Tue Dec  3 10:05 - 17:51  (07:46)\n"
+                "deploy   pts/0        10.0.4.12        Tue Dec  3 02:00 - 02:08  (00:07)\n"
+                "arjun    pts/2        10.0.9.61        Mon Dec  2 22:47 - 23:02  (00:15)\n"
+                "ubuntu   pts/1        10.0.9.44        Mon Nov 25 11:02 - 11:40  (00:38)\n"
+                "reboot   system boot  5.15.0-91-generi Thu Oct 24 09:15   still running\n"
+                "\nwtmp begins Fri Nov  1 00:00:01 2024\n")
 
     def c_ps(self, a, i):
         return ("USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND\n"
@@ -494,7 +512,12 @@ class Shell:
         return "".join(f"{n:5}  {c}\n" for n, c in enumerate(base + self.history, 1))
 
     def c_crontab(self, a, i):
-        return "# m h  dom mon dow   command\n0 2 * * * /home/deploy/scripts/backup.sh >/dev/null 2>&1\n" if "-l" in a else ""
+        if "-l" not in a:
+            return "crontab: usage error: file name must be specified for replace\n" if not a else ""
+        return ("# Edit this file to introduce tasks to be run by cron.\n#\n# m h  dom mon dow   command\n"
+                "0 2 * * * /home/deploy/scripts/backup.sh >/dev/null 2>&1\n"
+                "*/15 * * * * /usr/bin/docker system prune -f --filter 'until=72h' >/dev/null 2>&1\n"
+                "30 7 * * 1 /home/deploy/scripts/report_disk.sh | mail -s 'ops-db disk' ops@acmecorp.io\n")
 
     def c_which(self, a, i):
         known = {"ls", "cat", "grep", "find", "python3", "perl", "mysql", "curl", "wget", "bash", "sh", "docker", "aws"}
@@ -626,7 +649,7 @@ async def handle_process(process: asyncssh.SSHServerProcess):
         improvised = []
         for part in sh.unknown_parts(cmd)[:3]:
             if part not in sh.improv:
-                r = await improvise(part, user, sh.cwd)
+                r = await improvise(part, user, sh.cwd, sh.sid, sh.transcript[-10:])
                 if r and r.get("output") is not None:
                     sh.improv[part] = r["output"]
             if part in sh.improv:
@@ -646,6 +669,7 @@ async def handle_process(process: asyncssh.SSHServerProcess):
             emit(DECOY, sh.ip, "auth_fail", {"username": "root" if "SU" in prompt else user, "password": pw,
                                              "method": "sudo" if "sudo" in prompt else "su"}, sh.fp)
         shown = "" if out == "EXIT" else out
+        sh.transcript.append((cmd, shown[:400]))
         await emit_wait(DECOY, sh.ip, "command", {"cmd": cmd, "output": shown[:4000], "cwd": sh.cwd, "user": user,
                                        "prompt": sh.prompt(), "t": round(time.time() - sh.started, 2),
                                              **({"improvised_by": "gemini", "improvised": improvised} if improvised else {})}, sh.fp)
@@ -675,7 +699,7 @@ async def handle_process(process: asyncssh.SSHServerProcess):
         cmd = line.rstrip("\r\n")
         if not cmd.strip():
             continue
-        await asyncio.sleep(random.uniform(0.02, 0.12))  # feel like a real box
+        await asyncio.sleep(random.uniform(0.05, 0.4))  # response jitter: a real box is never perfectly instant
         out = await run(cmd)
         if out == "EXIT":
             process.stdout.write("logout\n")

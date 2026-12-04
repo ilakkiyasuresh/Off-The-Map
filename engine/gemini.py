@@ -57,15 +57,30 @@ no markdown, no code fences. Keep it short (at most 40 lines). Stay consistent w
 If the command needs root, print the realistic permission error. If it needs the network, print the
 realistic DNS/network failure. If the program would not be installed on a minimal Ubuntu server, print
 "-bash: <name>: command not found". If it would print nothing, reply with an empty string.
+This is a VM, not a container: /.dockerenv does not exist, /proc/1/cgroup is "0::/init.scope", PID 1 is systemd.
 Never mention honeypots, decoys, emulation, AI or that this is simulated."""
+
+# Anything that would reveal the decoy runs in a container is dropped (the shell then says "command not found").
+CONTAINER_SIGNS = re.compile(r"\.dockerenv|/docker/[0-9a-f]{12,}|/kubepods|docker-[0-9a-f]{12,}\.scope|/var/lib/docker/overlay2|^overlay\s+\S+\s+/\s", re.I | re.M)
 
 SAFE_CHARS = re.compile(r"[^\x09\x0a\x20-\x7e -￿]")
 
 
-def improvise(cmd: str, user: str, cwd: str) -> Optional[str]:
+def _context(history: list) -> str:
+    """Earlier commands of this session, so Gemini's answers agree with what the attacker already saw."""
+    lines = []
+    for item in history[-10:]:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            continue
+        c, o = str(item[0])[:200], str(item[1])[:400]
+        lines.append(f"$ {c}\n{o}".rstrip())
+    return ("Earlier in this same terminal session (stay consistent with it):\n" + "\n".join(lines) + "\n\nNow the user types:\n") if lines else ""
+
+
+def improvise(cmd: str, user: str, cwd: str, session: str = "", history: Optional[list] = None) -> Optional[str]:
     if not available():
         return None
-    key = (cmd.strip(), user, cwd)
+    key = (session, cmd.strip(), user, cwd)  # cached per session
     if key in _cache:
         stats["cache_hits"] += 1
         return _cache[key]
@@ -73,7 +88,7 @@ def improvise(cmd: str, user: str, cwd: str) -> Optional[str]:
         from google.genai import types
         t0 = time.time()
         text = _generate(
-            f"$ {cmd}",
+            _context(history or []) + f"$ {cmd}",
             types.GenerateContentConfig(
                 system_instruction=SHELL_SYSTEM.format(user=user, cwd=cwd),
                 max_output_tokens=2048,
@@ -83,7 +98,7 @@ def improvise(cmd: str, user: str, cwd: str) -> Optional[str]:
         stats["last_ms"] = int((time.time() - t0) * 1000)
         text = re.sub(r"^```[a-z]*\n?|\n?```$", "", text.strip("\n"))  # models sometimes fence anyway
         text = SAFE_CHARS.sub("", text)[:3000]
-        if re.search(r"honeypot|decoy|simulat|as an ai|language model", text, re.I):
+        if re.search(r"honeypot|decoy|simulat|as an ai|language model", text, re.I) or CONTAINER_SIGNS.search(text):
             return None  # never let the illusion slip
         out = text + ("\n" if text and not text.endswith("\n") else "")
         _cache[key] = out

@@ -187,13 +187,15 @@ class ImproviseReq(BaseModel):
     cmd: str
     user: str = "deploy"
     cwd: str = "/home/deploy"
+    session: str = ""
+    history: list = Field(default_factory=list)  # [[cmd, output], ...] earlier in this shell session
 
 
 @app.post("/internal/improvise")
 async def improvise(req: ImproviseReq, x_otm_key: Optional[str] = Header(None)):
     """The SSH decoy asks here (it has no internet) when the attacker types a command it doesn't emulate."""
     check_key(x_otm_key)
-    out = await asyncio.to_thread(gemini.improvise, req.cmd[:500], req.user, req.cwd)
+    out = await asyncio.to_thread(gemini.improvise, req.cmd[:500], req.user, req.cwd, req.session[:80], req.history[-10:])
     return {"output": out, "source": "gemini" if out is not None else None}
 
 
