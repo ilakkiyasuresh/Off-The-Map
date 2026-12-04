@@ -74,7 +74,7 @@ services:
       <<: *common-env
       DNS_PORT: "5353"
       OTM_CANARY_DOMAIN: ${OTM_CANARY_DOMAIN:-cnry.offthemap.lan}
-    ports: ["5353:5353/udp", "5353:5353/tcp"]
+    ports: ["15353:5353/udp", "15353:5353/tcp"]
     networks: [mgmt]
     depends_on: { engine: { condition: service_healthy } }
 

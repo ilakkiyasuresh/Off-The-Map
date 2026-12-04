@@ -52,7 +52,7 @@ async def mint_token(src_ip: str, kind: str, filename: str, with_cred=False) -> 
 async def improvise(cmd: str, user: str, cwd: str):
     """Ask the engine (which may ask Gemini) for realistic output of a command we don't emulate."""
     try:
-        r = await client().post("/internal/improvise", json={"cmd": cmd, "user": user, "cwd": cwd}, timeout=10)
+        r = await client().post("/internal/improvise", json={"cmd": cmd, "user": user, "cwd": cwd}, timeout=20)
         return r.json()
     except Exception as exc:
         log.warning("improvise unavailable: %s", exc)

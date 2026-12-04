@@ -112,10 +112,15 @@ def phase_ssh(creds):
         typed(cmd)
         ch.send(cmd + "\n")
         pause(wait)
-        time.sleep(0.4)
+        # wait for the next prompt: commands Gemini improvises can take several seconds
         buf = b""
-        while ch.recv_ready():
-            buf += ch.recv(65535)
+        deadline = time.time() + 25
+        while time.time() < deadline:
+            while ch.recv_ready():
+                buf += ch.recv(65535)
+            if buf.rstrip().endswith((b"$", b"#")) and b"\n" in buf:
+                break
+            time.sleep(0.1)
         text = buf.decode(errors="replace").replace("\r", "")
         lines = text.split("\n")[1:-1]  # drop the echoed command and the next prompt
         for ln in lines[:14]:

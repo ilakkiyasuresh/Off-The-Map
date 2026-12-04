@@ -1,3 +1,4 @@
+import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Replay, type ReplayHandle } from "./Replay";
 import type { Block, Dossier, MEvent, Rule, Session, Stats, Technique, Token } from "./types";
@@ -154,64 +155,95 @@ export default function App() {
 
   const ttb = session ? (session.blocked_at ?? now) - session.first_seen : null;
 
+  const [onlyLit, setOnlyLit] = useState(true);
+
+  // The attack story for the selected intruder, in plain language for the defender.
+  const story = useMemo(() => {
+    if (!session) return [];
+    const first = (kinds: string[]) => sessEvents.find((e) => kinds.includes(e.kind))?.ts ?? null;
+    const stolen = sessTokens.length ? Math.min(...sessTokens.map((t) => t.created)) : null;
+    const fired = sessTokens.filter((t) => t.first_fired).map((t) => t.first_fired as number);
+    return [
+      { key: "detect", title: "Detected", hint: "touched a decoy", at: session.first_seen },
+      { key: "trap", title: "Trapped", hint: "working inside a fake system", at: first(["auth_success", "command", "db_browse", "db_query", "sqli"]) },
+      { key: "bait", title: "Bait stolen", hint: `${sessTokens.length || "no"} tracked file${sessTokens.length === 1 ? "" : "s"}`, at: stolen },
+      { key: "phone", title: "Bait phoned home", hint: "stolen file was opened", at: fired.length ? Math.min(...fired) : null },
+      { key: "profile", title: "Profiled", hint: "AI threat profile", at: dossier?.created ?? null },
+      { key: "block", title: "Blocked", hint: "firewall rule enforced", at: session.blocked_at ?? (block?.enforced_at ?? null) },
+    ];
+  }, [session, sessEvents, sessTokens, dossier, block]);
+
+  const status = !stats ? "idle" : stats.active_sessions > 0 ? "attack" : stats.blocks_active > 0 ? "contained" : "idle";
+  const statusText = { idle: "All decoys armed", attack: "Intrusion in progress", contained: "Threat contained" }[status];
+
   return (
     <div className="app">
       <header className="top">
-        <div className="brand"><span className="logo">◎</span> OFF THE MAP <span className="sub">living hacker trap</span></div>
-        <div className="chips">
-          <Chip label="live attackers" value={stats?.active_sessions ?? 0} tone={stats?.active_sessions ? "hot" : undefined} />
-          <Chip label="events" value={stats?.events ?? 0} />
-          <Chip label="bait issued" value={stats?.tokens_issued ?? 0} />
-          <Chip label="bait phoned home" value={stats?.tokens_fired ?? 0} tone={stats?.tokens_fired ? "hot" : undefined} />
-          <Chip label="blocks active" value={stats?.blocks_active ?? 0} tone={stats?.blocks_active ? "ok" : undefined} />
+        <div className="brand">
+          <Shield />
+          <div>
+            <div className="brand-name">Off The Map</div>
+            <div className="brand-sub">Deception defense console</div>
+          </div>
         </div>
-        <div className={`ttb ${session?.blocked_at ? "done" : session ? "running" : ""}`}>
-          <div className="ttb-label">first touch → block</div>
-          <div className="ttb-value">{ttb === null ? "--:--" : fmtDur(ttb)}</div>
+        <div className={`status status-${status}`}><span className="dot" />{statusText}</div>
+        <div className="top-right">
+          <div className={`pill ai ${cfg?.gemini ? "on" : ""}`} title={cfg?.gemini ? `Gemini (${cfg.gemini_model}) writes realistic replies for unknown shell commands; profiles by ${cfg.dossier_provider}` : "Set GEMINI_API_KEY to enable live shell improvisation"}>
+            ✦ {cfg?.gemini ? "Gemini AI active" : "Gemini AI off"}
+          </div>
+          <div className={`pill conn ${connected ? "on" : ""}`}><span className="dot" />{connected ? "Live" : "Reconnecting"}</div>
         </div>
-        <div className={`ai ${cfg?.gemini ? "on" : ""}`} title={cfg?.gemini ? `Gemini (${cfg.gemini_model}) improvises unknown shell commands; dossier by ${cfg.dossier_provider}` : "Set GEMINI_API_KEY to enable live shell improvisation"}>
-          {cfg?.gemini ? "✦ Gemini live" : "✦ Gemini off"}
-        </div>
-        <div className={`conn ${connected ? "on" : ""}`} title={connected ? "live" : "reconnecting"}>{connected ? "● live" : "○ offline"}</div>
       </header>
+
+      <section className="kpis">
+        <Kpi label="Active intruders" value={stats?.active_sessions ?? 0} hint="attackers inside a decoy now" tone={stats?.active_sessions ? "hot" : undefined} />
+        <Kpi label="Events captured" value={stats?.events ?? 0} hint="every login, command and request" />
+        <Kpi label="Bait files stolen" value={stats?.tokens_issued ?? 0} hint="fake files with hidden trackers" tone={stats?.tokens_issued ? "warn" : undefined} />
+        <Kpi label="Bait phoned home" value={stats?.tokens_fired ?? 0} hint="stolen files opened by the attacker" tone={stats?.tokens_fired ? "hot" : undefined} />
+        <Kpi label="Attackers blocked" value={stats?.blocks_active ?? 0} hint="locked out at the firewall" tone={stats?.blocks_active ? "ok" : undefined} />
+        <div className={`kpi ttb ${session?.blocked_at ? "done" : session ? "running" : ""}`}>
+          <div className="kpi-label">Time to block</div>
+          <div className="kpi-value mono">{ttb === null ? "--:--" : fmtDur(ttb)}</div>
+          <div className="kpi-hint">{session?.blocked_at ? "first touch to lockout" : session ? "clock is running" : "starts at first touch"}</div>
+        </div>
+      </section>
 
       <main className="grid">
         {/* ------------------------------------------------ left */}
         <section className="col left">
-          <div className="panel">
-            <h2>Attacker sessions</h2>
-            {sessions.length === 0 && <p className="muted">Quiet. Every decoy is armed and waiting.</p>}
+          <Panel title="Intruders" sub="Each attacker gets their own session">
+            {sessions.length === 0 && <Empty>Quiet. Every decoy is armed and waiting.</Empty>}
             <ul className="sessions">
               {sessions.map((s) => (
-                <li key={s.id} className={`${s.id === selected ? "sel" : ""} sev-${s.max_severity}`} onClick={() => setSelected(s.id)}>
+                <li key={s.id} className={`${s.id === selected ? "sel" : ""} sev-${s.status === "blocked" ? "blocked" : s.max_severity}`} onClick={() => setSelected(s.id)}>
                   <div className="row1">
-                    <span className="ip">{s.src_ip}</span>
-                    {s.status === "blocked" ? <span className="badge blocked">BLOCKED</span> : <span className={`badge sev-${s.max_severity}`}>{s.max_severity}</span>}
+                    <span className="ip mono">{s.src_ip}</span>
+                    {s.status === "blocked" ? <span className="badge blocked">Blocked</span> : <span className={`badge sev-${s.max_severity}`}>{s.max_severity}</span>}
                   </div>
-                  <div className="row2 muted">
-                    {s.id} · {s.decoys.join(" + ") || "—"} · {s.event_count} ev · {s.techniques.length} TTPs · {ago(s.last_seen, now)}
+                  <div className="meta">
+                    <span>{s.decoys.join(" + ") || "—"}</span><span>{s.event_count} events</span><span>{s.techniques.length} techniques</span><span>{ago(s.last_seen, now)}</span>
                   </div>
                 </li>
               ))}
             </ul>
-          </div>
-          <div className="panel">
-            <h2>Bait tracker</h2>
-            {tokens.length === 0 && <p className="muted">No bait taken yet.</p>}
+          </Panel>
+          <Panel title="Bait files" sub="Fake files that report back when opened">
+            {tokens.length === 0 && <Empty>No bait taken yet.</Empty>}
             <ul className="tokens">
               {tokens.slice(0, 12).map((t) => (
                 <li key={t.token} className={t.fired ? "fired" : ""} onClick={() => t.session_id && setSelected(t.session_id)}>
-                  <div className="row1"><span className="mono">{t.filename}</span>{t.fired ? <span className="badge crit">PHONED HOME</span> : <span className="badge dim">armed</span>}</div>
-                  <div className="row2 muted mono">
-                    {t.token} · taken by {t.src_ip}
-                    {t.fired ? ` · opened from ${t.last_fire_ip} via ${t.last_fire_via?.replace("canary_", "")}, ${Math.round((t.first_fired ?? 0) - t.created)} s after theft` : ""}
+                  <div className="row1"><span className="mono fname">{t.filename}</span>{t.fired ? <span className="badge crit">Phoned home</span> : <span className="badge dim">Armed</span>}</div>
+                  <div className="meta">
+                    {t.fired
+                      ? <span>Opened from <b className="mono">{t.last_fire_ip}</b> via {t.last_fire_via?.replace("canary_", "").toUpperCase()}, {Math.round((t.first_fired ?? 0) - t.created)} s after theft</span>
+                      : <span>Taken by <span className="mono">{t.src_ip}</span> · waiting to be opened</span>}
                   </div>
                 </li>
               ))}
             </ul>
-          </div>
-          <div className="panel">
-            <h2>Live feed</h2>
+          </Panel>
+          <Panel title="Activity feed" sub="Everything the decoys see, newest first" className="feed-panel">
+            {feed.length === 0 && <Empty>No activity yet.</Empty>}
             <ul className="feed">
               {feed.slice(0, 60).map((e) => (
                 <li key={e.id} className={`sev-${e.severity}`} onClick={() => setSelected(e.session_id)}>
@@ -221,7 +253,7 @@ export default function App() {
                 </li>
               ))}
             </ul>
-          </div>
+          </Panel>
         </section>
 
         {/* ------------------------------------------------ center */}
@@ -229,45 +261,81 @@ export default function App() {
           <div className="panel session-head">
             {session ? (
               <>
-                <div>
-                  <div className="big mono">{session.src_ip} <span className="muted">· {session.id}</span></div>
-                  <div className="muted small">
-                    first seen {fmtTime(session.first_seen)} · decoys: {session.decoys.join(", ") || "—"} · {session.fingerprints.join(" · ")}
+                <div className="sh-top">
+                  <div>
+                    <div className="eyebrow">Selected intruder</div>
+                    <div className="big mono">{session.src_ip} <span className="muted">· {session.id}</span></div>
+                    <div className="muted small fp">
+                      First seen {fmtTime(session.first_seen)} · decoys: {session.decoys.join(", ") || "—"} · {session.fingerprints.join(" · ")}
+                    </div>
                   </div>
+                  {session.status === "blocked" ? <span className="badge blocked lg">Blocked</span> : <span className={`badge sev-${session.max_severity} lg`}>{session.max_severity} risk</span>}
                 </div>
-                <div className="tabs">
-                  <button className={tab === "replay" ? "on" : ""} onClick={() => setTab("replay")}>Replay</button>
-                  <button className={tab === "timeline" ? "on" : ""} onClick={() => setTab("timeline")}>Timeline ({sessEvents.length})</button>
-                </div>
-              </>
-            ) : <div className="muted">No session selected. The first attacker to touch a decoy is selected automatically.</div>}
-          </div>
-          <div className="panel grow" style={{ display: tab === "replay" ? "flex" : "none" }}>
-            <Replay ref={replay} events={sessEvents} sessionId={selected} />
-          </div>
-          {tab === "timeline" && (
-            <div className="panel grow scroll">
-              <table className="timeline">
-                <tbody>
-                  {sessEvents.map((e) => (
-                    <tr key={e.id} className={`sev-${e.severity}`} onClick={() => jump(e.id)}>
-                      <td className="mono muted">#{e.id}</td>
-                      <td className="mono muted">{fmtTime(e.ts)}</td>
-                      <td><span className={`decoy d-${e.decoy}`}>{e.decoy}</span></td>
-                      <td className="s">{e.summary}</td>
-                      <td>{e.techniques.map((t) => <span key={t.id} className="ttp" title={t.name}>{t.id}</span>)}</td>
-                    </tr>
+                <ol className="story">
+                  {story.map((st, i) => (
+                    <li key={st.key} className={st.at ? "done" : ""}>
+                      <div className="node">{st.at ? "✓" : i + 1}</div>
+                      <div className="st-title">{st.title}</div>
+                      <div className="st-hint">{st.at ? fmtTime(st.at) : st.hint}</div>
+                    </li>
                   ))}
-                </tbody>
-              </table>
+                </ol>
+              </>
+            ) : (
+              <div className="welcome">
+                <div className="big">Waiting for an intruder</div>
+                <p className="muted">Decoys are live: a fake admin console and database on port 8080, and a fake Linux server on SSH port 2222. The first attacker to touch one is selected here automatically, and you can watch every move they make.</p>
+              </div>
+            )}
+          </div>
+          <div className="panel grow">
+            <div className="panel-head">
+              <div>
+                <h2>{tab === "replay" ? "Session replay" : "Event timeline"}</h2>
+                <div className="panel-sub">{tab === "replay" ? "Exactly what the attacker typed and saw" : "Every recorded event. Click one to jump to it in the replay"}</div>
+              </div>
+              <div className="seg">
+                <button className={tab === "replay" ? "on" : ""} onClick={() => setTab("replay")}>Replay</button>
+                <button className={tab === "timeline" ? "on" : ""} onClick={() => setTab("timeline")}>Timeline <span className="count">{sessEvents.length}</span></button>
+              </div>
             </div>
-          )}
+            <div className="replay-wrap" style={{ display: tab === "replay" ? "flex" : "none" }}>
+              <Replay ref={replay} events={sessEvents} sessionId={selected} />
+            </div>
+            {tab === "timeline" && (
+              <div className="scroll tl-wrap">
+                <table className="timeline">
+                  <tbody>
+                    {sessEvents.map((e) => (
+                      <tr key={e.id} className={`sev-${e.severity}`} onClick={() => jump(e.id)}>
+                        <td className="mono muted">#{e.id}</td>
+                        <td className="mono muted">{fmtTime(e.ts)}</td>
+                        <td><span className={`decoy d-${e.decoy}`}>{e.decoy}</span></td>
+                        <td className="s">{e.summary}</td>
+                        <td>{e.techniques.map((t) => <span key={t.id} className="ttp" title={t.name}>{t.id}</span>)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
           <div className="panel">
-            <h2>MITRE ATT&CK {selected ? "· this session" : "· all activity"}</h2>
+            <div className="panel-head">
+              <div>
+                <h2>MITRE ATT&CK techniques {selected ? "· this intruder" : "· all activity"}</h2>
+                <div className="panel-sub">The industry-standard catalogue of attacker behaviour. Highlighted = seen in this attack. Click one to see the evidence.</div>
+              </div>
+              <div className="seg">
+                <button className={onlyLit ? "on" : ""} onClick={() => setOnlyLit(true)}>Detected</button>
+                <button className={!onlyLit ? "on" : ""} onClick={() => setOnlyLit(false)}>Full matrix</button>
+              </div>
+            </div>
             {attack && (
               <div className="matrix">
                 {attack.tactics.map((tac) => {
-                  const techs = attack.techniques.filter((t) => t.tactic === tac);
+                  const techs = attack.techniques.filter((t) => t.tactic === tac && (!onlyLit || litTechniques.get(t.id)));
+                  if (onlyLit && techs.length === 0) return null;
                   return (
                     <div key={tac} className="tactic">
                       <div className="tname">{tac}</div>
@@ -275,9 +343,9 @@ export default function App() {
                         const n = litTechniques.get(t.id) ?? 0;
                         return (
                           <div key={t.id} className={`tech ${n ? "lit" : ""}`} title={`${t.id} ${t.name}`}
-                               style={n ? { opacity: Math.min(1, 0.55 + n * 0.12) } : undefined}
                                onClick={() => { const id = evidenceFor(t.id); if (id) jump(id); }}>
-                            <span className="tid">{t.id}</span> {t.name.replace(/^.*?: /, "")}
+                            <span className="tid">{t.id}</span>
+                            <span className="tn">{t.name.replace(/^.*?: /, "")}</span>
                             {n > 0 && <span className="n">{n}</span>}
                           </div>
                         );
@@ -285,6 +353,7 @@ export default function App() {
                     </div>
                   );
                 })}
+                {onlyLit && litTechniques.size === 0 && <Empty>No techniques detected yet.</Empty>}
               </div>
             )}
           </div>
@@ -293,67 +362,73 @@ export default function App() {
         {/* ------------------------------------------------ right */}
         <section className="col right">
           <div className={`panel blockpanel ${block ? "is-blocked" : ""}`}>
-            <h2>Response</h2>
-            {!selected && <p className="muted">Select a session.</p>}
+            <div className="panel-head"><div><h2>Response</h2><div className="panel-sub">Lock this attacker out of the real network</div></div></div>
+            {!selected && <Empty>Select an intruder to respond.</Empty>}
             {selected && !block && (
               <>
-                {!preview && <button className="danger big" onClick={previewBlock}>Generate block rule</button>}
+                {!preview && (
+                  <>
+                    <button className="danger big wide" onClick={previewBlock}>⛔ Block this attacker</button>
+                    <p className="muted small explain">Generates a firewall rule for this IP and runs safety checks first, so you can never block your own admins or core servers.</p>
+                  </>
+                )}
                 {preview && <RulePreview rule={preview} onApply={applyBlock} onCancel={() => setPreview(null)} />}
               </>
             )}
             {block && (
               <div className="blocked-info">
-                <div className="big">⛔ {block.ip} blocked</div>
+                <div className="blocked-title">✓ {block.ip} is blocked</div>
                 <div className="muted small">
-                  {block.status === "enforced" ? `enforced by ${block.method} at ${fmtTime(block.enforced_at!)}` : "waiting for gateway…"} ·
-                  expires {fmtTime(block.expires)}
+                  {block.status === "enforced" ? `Enforced by ${block.method} at ${fmtTime(block.enforced_at!)}` : "Waiting for the gateway to apply it…"} · expires {fmtTime(block.expires)}
                 </div>
-                <div className="refused">{session?.refused_attempts ?? 0} attacker packets refused since</div>
+                <div className="refused"><b>{session?.refused_attempts ?? 0}</b> attacker connection attempts refused since</div>
                 <pre className="mono small">{block.rule.dialects.nftables}</pre>
                 <button onClick={() => unblock(block.id)}>Remove block</button>
               </div>
             )}
             {sessTokens.length > 0 && (
-              <div className="small muted" style={{ marginTop: 10 }}>
-                This attacker holds {sessTokens.length} bait file(s); {sessTokens.filter((t) => t.fired).length} phoned home.
+              <div className="holding">
+                This attacker holds <b>{sessTokens.length}</b> bait file{sessTokens.length === 1 ? "" : "s"}; <b>{sessTokens.filter((t) => t.fired).length}</b> phoned home.
               </div>
             )}
           </div>
           <div className="panel">
             <div className="panel-head">
-              <h2>Attacker dossier</h2>
-              <button disabled={!selected || dossierBusy} onClick={makeDossier}>{dossier ? "Refresh" : "Generate"}</button>
+              <div><h2>Threat profile</h2><div className="panel-sub">Who this attacker is and what they want</div></div>
+              <button className="primary" disabled={!selected || dossierBusy} onClick={makeDossier}>{dossierBusy ? "Working…" : dossier ? "Refresh" : "Generate"}</button>
             </div>
-            {!dossier && <p className="muted">Rules tag every event instantly. Generate builds the dossier; with a Claude or Gemini key the model enriches it, and every claim must cite real events.</p>}
+            {!dossier && <Empty>Click Generate. Rules build a profile instantly, then {cfg?.dossier_provider === "claude" ? "Claude" : "Gemini"} enriches it. Every claim must cite a real recorded event.</Empty>}
             {dossier && (
               <div className="dossier">
                 <div className="src">
-                  {dossier.source === "rules" ? <span className="badge dim">rules</span> : <span className="badge ok">{dossier.source === "gemini" ? "Gemini" : "Claude"} · validated</span>}
-                  {dossier.llm_pending && <span className="muted small"> · {cfg?.dossier_provider === "gemini" ? "Gemini" : "Claude"} is reading the session…</span>}
+                  {dossier.source === "rules" ? <span className="badge dim">Rules engine</span> : <span className="badge ok">{dossier.source === "gemini" ? "Gemini" : "Claude"} · evidence-checked</span>}
+                  {dossier.llm_pending && <span className="muted small"> {cfg?.dossier_provider === "gemini" ? "Gemini" : "Claude"} is reading the session…</span>}
                   {!!dossier.data.dropped_claims && <span className="muted small"> · {dossier.data.dropped_claims} uncited claim(s) dropped</span>}
                 </div>
-                <dl>
-                  <dt>Objective</dt><dd>{dossier.data.objective}</dd>
-                  <dt>Skill</dt><dd>{dossier.data.skill_level} · confidence {Math.round(dossier.data.confidence * 100)}%</dd>
-                  <dt>Next likely move</dt><dd className="next">{dossier.data.next_likely_move}</dd>
-                </dl>
+                <div className="facts">
+                  <div><div className="f-l">Objective</div><div className="f-v">{dossier.data.objective}</div></div>
+                  <div><div className="f-l">Skill level</div><div className="f-v">{dossier.data.skill_level}</div></div>
+                  <div><div className="f-l">Confidence</div><div className="f-v">{Math.round(dossier.data.confidence * 100)}%<div className="bar"><span style={{ width: `${Math.round(dossier.data.confidence * 100)}%` }} /></div></div></div>
+                </div>
+                <div className="next"><div className="f-l">Next likely move</div>{dossier.data.next_likely_move}</div>
                 <p className="summary">{dossier.data.analyst_summary}</p>
+                <div className="f-l">Techniques with evidence</div>
                 <ul className="dtech">
                   {dossier.data.techniques.map((t) => (
                     <li key={t.id}>
-                      <span className="ttp">{t.id}</span> <b>{t.name}</b>
+                      <div><span className="ttp">{t.id}</span> <b>{t.name}</b></div>
                       <div className="muted small">{t.why}</div>
-                      <div className="ev">{t.evidence_event_ids.map((id) => <a key={id} onClick={() => jump(id)}>#{id}</a>)}</div>
+                      <div className="ev">{t.evidence_event_ids.map((id) => <a key={id} onClick={() => jump(id)}>event #{id}</a>)}</div>
                     </li>
                   ))}
                 </ul>
-                {dossier.data.iocs.length > 0 && <div className="iocs mono small">{dossier.data.iocs.map((i) => <span key={i}>{i}</span>)}</div>}
+                {dossier.data.iocs.length > 0 && <><div className="f-l">Indicators of compromise</div><div className="iocs mono small">{dossier.data.iocs.map((i) => <span key={i}>{i}</span>)}</div></>}
               </div>
             )}
           </div>
 
-          <div className="panel small muted">
-            <a onClick={resetAll}>Reset demo data</a> · <a href="/api/events?limit=5000" target="_blank">raw events</a>
+          <div className="footer-links small muted">
+            <a onClick={resetAll}>Reset demo data</a><span>·</span><a href="/api/events?limit=5000" target="_blank">Raw events (JSON)</a>
           </div>
         </section>
       </main>
@@ -361,7 +436,7 @@ export default function App() {
       <div className="toasts">
         {toasts.map(({ id, ev }) => (
           <div key={id} className={`toast sev-${ev.severity}`} onClick={() => { setSelected(ev.session_id); jump(ev.id); }}>
-            <div className="tt">{ev.severity === "critical" ? "CRITICAL" : "ALERT"} · {ev.src_ip}</div>
+            <div className="tt">{ev.severity === "critical" ? "Critical alert" : "Alert"} · {ev.src_ip}</div>
             <div>{ev.summary}</div>
           </div>
         ))}
@@ -374,8 +449,37 @@ function confirmReset() {
   return window.confirm("Wipe all events, sessions, bait and blocks?");
 }
 
-function Chip({ label, value, tone }: { label: string; value: number; tone?: "hot" | "ok" }) {
-  return <div className={`chip ${tone ?? ""}`}><b>{value}</b><span>{label}</span></div>;
+function Shield() {
+  return (
+    <svg className="shield" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
+      <path d="M16 2.5 4.5 7v8.2c0 7.1 4.9 12.4 11.5 14.3 6.6-1.9 11.5-7.2 11.5-14.3V7L16 2.5Z" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" />
+      <circle cx="16" cy="15.5" r="5" fill="none" stroke="currentColor" strokeWidth="2.2" />
+      <circle cx="16" cy="15.5" r="1.8" fill="currentColor" />
+    </svg>
+  );
+}
+
+function Panel({ title, sub, className, children }: { title: string; sub?: string; className?: string; children: React.ReactNode }) {
+  return (
+    <div className={`panel ${className ?? ""}`}>
+      <div className="panel-head"><div><h2>{title}</h2>{sub && <div className="panel-sub">{sub}</div>}</div></div>
+      {children}
+    </div>
+  );
+}
+
+function Empty({ children }: { children: React.ReactNode }) {
+  return <div className="empty">{children}</div>;
+}
+
+function Kpi({ label, value, hint, tone }: { label: string; value: number; hint: string; tone?: "hot" | "ok" | "warn" }) {
+  return (
+    <div className={`kpi ${tone ?? ""}`}>
+      <div className="kpi-label">{label}</div>
+      <div className="kpi-value">{value}</div>
+      <div className="kpi-hint">{hint}</div>
+    </div>
+  );
 }
 
 function RulePreview({ rule, onApply, onCancel }: { rule: Rule; onApply: () => void; onCancel: () => void }) {
@@ -383,14 +487,17 @@ function RulePreview({ rule, onApply, onCancel }: { rule: Rule; onApply: () => v
   return (
     <div className="preview">
       <div className="blast">{rule.blast_radius}</div>
+      <div className="f-l">Safety checks</div>
       <ul className="checks">
         {rule.checks.map((c) => (
           <li key={c.name} className={c.ok ? "ok" : c.hard ? "fail" : "warn"}>
-            <span>{c.ok ? "✓" : c.hard ? "✕" : "!"}</span> {c.name} <span className="muted small">— {c.detail}</span>
+            <span className="ic">{c.ok ? "✓" : c.hard ? "✕" : "!"}</span>
+            <div><div>{c.name}</div><div className="muted small">{c.detail}</div></div>
           </li>
         ))}
       </ul>
-      <div className="tabs small">
+      <div className="f-l">Firewall rule</div>
+      <div className="seg small">
         {Object.keys(rule.dialects).map((k) => <button key={k} className={d === k ? "on" : ""} onClick={() => setD(k)}>{k}</button>)}
       </div>
       <pre className="mono small">{rule.dialects[d]}</pre>

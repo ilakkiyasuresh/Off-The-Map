@@ -16,7 +16,7 @@ from typing import Optional
 log = logging.getLogger("otm.gemini")
 
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
-FALLBACK_MODEL = os.environ.get("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash")
+FALLBACK_MODEL = os.environ.get("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
 _client = None
 _cache: dict = {}
 stats = {"improvised": 0, "cache_hits": 0, "errors": 0, "last_ms": None}
@@ -32,7 +32,7 @@ def client():
         from google import genai
         from google.genai import types
         _client = genai.Client(api_key=os.environ["GEMINI_API_KEY"],
-                               http_options=types.HttpOptions(timeout=int(os.environ.get("GEMINI_TIMEOUT_MS", "8000"))))
+                               http_options=types.HttpOptions(timeout=int(os.environ.get("GEMINI_TIMEOUT_MS", "15000"))))
     return _client
 
 
@@ -41,7 +41,7 @@ def _generate(contents: str, config) -> str:
     try:
         return client().models.generate_content(model=MODEL, contents=contents, config=config).text or ""
     except Exception as exc:
-        if FALLBACK_MODEL and FALLBACK_MODEL != MODEL and ("404" in str(exc) or "not found" in str(exc).lower()):
+        if FALLBACK_MODEL and FALLBACK_MODEL != MODEL and ("404" in str(exc) or "not found" in str(exc).lower() or "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc)):
             log.warning("model %s unavailable (%s); using %s", MODEL, exc, FALLBACK_MODEL)
             return client().models.generate_content(model=FALLBACK_MODEL, contents=contents, config=config).text or ""
         raise
@@ -76,7 +76,7 @@ def improvise(cmd: str, user: str, cwd: str) -> Optional[str]:
             f"$ {cmd}",
             types.GenerateContentConfig(
                 system_instruction=SHELL_SYSTEM.format(user=user, cwd=cwd),
-                max_output_tokens=800,
+                max_output_tokens=2048,
                 temperature=0.2,
             ),
         )
