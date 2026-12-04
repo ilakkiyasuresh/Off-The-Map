@@ -11,6 +11,8 @@ import requests
 
 T = os.environ.get("TARGET", "gateway")
 ENGINE = os.environ.get("ENGINE", "http://engine:8000")
+_DASH_TOKEN = os.environ.get("OTM_DASHBOARD_TOKEN", "")
+API_HEADERS = {"Authorization": f"Bearer {_DASH_TOKEN}"} if _DASH_TOKEN else {}  # only needed when the dashboard token is set
 WEB = f"http://{T}:{os.environ.get('WEB_PORT', '8080')}"
 APP = f"http://{T}:{os.environ.get('APP_PORT', '80')}"
 results = []
@@ -29,16 +31,16 @@ def guard(name, fn):
 
 
 def events():
-    return requests.get(f"{ENGINE}/api/events?limit=5000", timeout=10).json()
+    return requests.get(f"{ENGINE}/api/events?limit=5000", headers=API_HEADERS, timeout=10).json()
 
 
 def sessions():
-    return requests.get(f"{ENGINE}/api/sessions", timeout=10).json()
+    return requests.get(f"{ENGINE}/api/sessions", headers=API_HEADERS, timeout=10).json()
 
 
 # ---------------------------------------------------------------- probe
 def probe():
-    persona = requests.get(f"{ENGINE}/api/persona", timeout=5).json()
+    persona = requests.get(f"{ENGINE}/api/persona", headers=API_HEADERS, timeout=5).json()
     print(f"decoy identity this run: {persona['hostname']} / {persona['ssh_banner']} / {persona['web_banner']}")
 
     def web():
@@ -136,7 +138,7 @@ def full_check():
 
     aws = [e for e in ev if e["kind"] == "canary_aws"]
     if aws:
-        tok = next((t for t in requests.get(f"{ENGINE}/api/tokens", timeout=5).json() if t["token"] == aws[0]["payload"]["token"]), None)
+        tok = next((t for t in requests.get(f"{ENGINE}/api/tokens", headers=API_HEADERS, timeout=5).json() if t["token"] == aws[0]["payload"]["token"]), None)
         check("5. AWS alert linked to the session that stole the keys", tok and aws[0]["session_id"] == tok["session_id"],
               aws[0]["summary"][:90])
         check("5. AWS alert is CRITICAL", aws[0]["severity"] == "critical")
@@ -147,7 +149,7 @@ def full_check():
           f"{ret[0]['src_ip']} was {ret[0]['returning_ip']}" if ret else "no link")
     if ret:
         check("2. old session was blocked first", old[ret[0]["returning_of"]]["status"] == "blocked")
-        r = requests.post(f"{ENGINE}/api/sessions/{ret[0]['id']}/block/preview", timeout=5).json()
+        r = requests.post(f"{ENGINE}/api/sessions/{ret[0]['id']}/block/preview", headers=API_HEADERS, timeout=5).json()
         check("2. new IP can be blocked in one click (safety checks pass)", r.get("allowed") is True)
 
     blocked = [s for s in ss if s["status"] == "blocked"]
@@ -158,7 +160,7 @@ def full_check():
     target = blocked[0] if blocked else (ss[0] if ss else None)
     if target:
         for p in ("cloudflare", "aws"):
-            r = requests.post(f"{ENGINE}/api/sessions/{target['id']}/push/{p}", timeout=5).json()
+            r = requests.post(f"{ENGINE}/api/sessions/{target['id']}/push/{p}", headers=API_HEADERS, timeout=5).json()
             check(f"8. Push to {p}: dry run with method/URL/body", r.get("dry_run") is True and r.get("method") == "POST"
                   and r.get("url", "").startswith("https://") and isinstance(r.get("body"), dict), r.get("url", "")[:60])
         time.sleep(1)
@@ -166,7 +168,7 @@ def full_check():
 
     allow = [s for s in ss if s.get("allowlisted")]
     if allow:
-        r = requests.post(f"{ENGINE}/api/sessions/{allow[0]['id']}/block", timeout=5)
+        r = requests.post(f"{ENGINE}/api/sessions/{allow[0]['id']}/block", headers=API_HEADERS, timeout=5)
         check("7. allowlisted source is logged but refused a block", r.status_code == 409,
               f"{allow[0]['src_ip']} ({allow[0]['allowlisted']}), HTTP {r.status_code}")
     else:

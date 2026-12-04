@@ -1,27 +1,28 @@
 """Off The Map engine: collector + event store + intent engine + response + dashboard API."""
 import asyncio
 import base64
+import hmac
+import ipaddress
 import json
 import logging
 import os
 import re
 import secrets
 import time
-
-from persona import PERSONA
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Header, HTTPException, Path as PathParam, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-import fingerprint
 import fingerprint as fp_mod
 import gemini
 import intent
 import response as resp
+import security
+from persona import PERSONA
 from store import Store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -33,15 +34,25 @@ CANARY_DOMAIN = os.environ.get("OTM_CANARY_DOMAIN", "cnry.offthemap.lan")
 BEACON_BASE = os.environ.get("OTM_BEACON_BASE", "http://localhost:8000")
 STATIC_DIR = os.environ.get("OTM_STATIC", str(Path(__file__).parent / "static"))
 
+if INTERNAL_KEY in ("change-me", "otm-dev-key-change-me"):
+    log.warning("OTM_INTERNAL_KEY is the default value. Set your own in .env before exposing this host.")
+
 Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
 store = Store(DB_PATH)
-app = FastAPI(title="Off The Map engine")
+app = FastAPI(title="Off The Map engine", docs_url=None, redoc_url=None)
+app.middleware("http")(security.security_middleware)
+
+# Shared validators for path and body fields.
+SessionId = PathParam(..., pattern=r"^S-[0-9A-F]{4,16}$", description="session id, e.g. S-0DB128")
+SHORT = 64     # decoy / kind / method names
+MAX_TEXT = 4096
 
 # ------------------------------------------------------------------ live fan-out
 clients: set = set()
 
 
-async def broadcast(msg: dict):
+async def broadcast(msg: dict) -> None:
+    """Send one JSON message to every connected dashboard; drop sockets that fail."""
     data = json.dumps(msg)
     dead = []
     for ws in list(clients):
@@ -54,7 +65,11 @@ async def broadcast(msg: dict):
 
 
 @app.websocket("/ws")
-async def ws_endpoint(ws: WebSocket):
+async def ws_endpoint(ws: WebSocket) -> None:
+    """Live feed for the dashboard. Needs the dashboard token when OTM_DASHBOARD_TOKEN is set."""
+    if not security.token_ok(security.request_token(ws.headers, ws.cookies, ws.query_params)):
+        await ws.close(code=1008)
+        return
     await ws.accept()
     clients.add(ws)
     try:
@@ -67,9 +82,18 @@ async def ws_endpoint(ws: WebSocket):
         clients.discard(ws)
 
 
-def check_key(key: Optional[str]):
-    if key != INTERNAL_KEY:
+def check_key(key: Optional[str]) -> None:
+    """Reject internal calls that do not carry the shared decoy-to-engine key (constant-time compare)."""
+    if not key or not hmac.compare_digest(key.encode(), INTERNAL_KEY.encode()):
         raise HTTPException(401, "bad internal key")
+
+
+def valid_ip(v: str) -> str:
+    """Pydantic helper: accept only a literal IPv4/IPv6 address."""
+    try:
+        return str(ipaddress.ip_address(v.strip()))
+    except ValueError as exc:
+        raise ValueError("not an IP address") from exc
 
 
 # ------------------------------------------------------------------ core recording
@@ -78,6 +102,7 @@ _profiles: dict = {}  # session id -> behavioural fingerprint (see fingerprint.p
 
 
 def profile(sid: str) -> dict:
+    """Behavioural fingerprint for a session, rebuilt from the event store if needed."""
     if sid not in _profiles:  # rebuild after an engine restart
         prof = fp_mod.new_profile()
         for e in store.events(sid, limit=5000):
@@ -86,7 +111,7 @@ def profile(sid: str) -> dict:
     return _profiles[sid]
 
 
-async def check_returning(sid: str):  # noqa: E302
+async def check_returning(sid: str) -> None:
     """Link a session from a new IP to an earlier attacker with the same fingerprint."""
     s = store.get_session(sid)
     if not s or s.get("returning_of"):
@@ -111,6 +136,7 @@ async def check_returning(sid: str):  # noqa: E302
 
 async def record(decoy: str, src_ip: str, kind: str, payload: dict, fingerprint: Optional[str] = None,
                  session_id: Optional[str] = None, ts: Optional[float] = None) -> dict:
+    """Store one event, tag it (severity, summary, ATT&CK), push it live and update fingerprints."""
     ts = ts or time.time()
     if session_id is None:
         sess = store.session_for(src_ip, ts)
@@ -128,6 +154,7 @@ async def record(decoy: str, src_ip: str, kind: str, payload: dict, fingerprint:
 
 
 async def fire_canary(token: str, via: str, opener_ip: str, extra: dict) -> Optional[dict]:
+    """A bait file phoned home: mark the token fired and raise a canary event (deduplicated for 10 s)."""
     tok = store.get_token(token)
     if not tok:
         return None
@@ -146,15 +173,19 @@ async def fire_canary(token: str, via: str, opener_ip: str, extra: dict) -> Opti
 
 # ------------------------------------------------------------------ internal API (decoys, DNS, gateway)
 class IngestEvent(BaseModel):
-    decoy: str
-    src_ip: str
-    kind: str
-    payload: dict = Field(default_factory=dict)
-    fingerprint: Optional[str] = None
+    """One observation from a decoy, the canary DNS server or the gateway."""
+    decoy: str = Field(..., min_length=1, max_length=SHORT, pattern=r"^[a-z_-]+$")
+    src_ip: str = Field(..., max_length=64)
+    kind: str = Field(..., min_length=1, max_length=SHORT, pattern=r"^[a-z0-9_]+$")
+    payload: Dict[str, Any] = Field(default_factory=dict)
+    fingerprint: Optional[str] = Field(None, max_length=512)
+
+    _ip = field_validator("src_ip")(valid_ip)
 
 
 @app.post("/internal/event")
-async def ingest(ev: IngestEvent, x_otm_key: Optional[str] = Header(None)):
+async def ingest(ev: IngestEvent, x_otm_key: Optional[str] = Header(None)) -> dict:
+    """Record an event from a decoy. Canary hits and reused bait credentials fire their token."""
     check_key(x_otm_key)
     if ev.kind in ("canary_dns", "canary_http"):
         out = await fire_canary(ev.payload.get("token", ""), ev.kind, ev.src_ip, ev.payload)
@@ -169,10 +200,13 @@ async def ingest(ev: IngestEvent, x_otm_key: Optional[str] = Header(None)):
 
 
 class TokenReq(BaseModel):
-    src_ip: str
-    kind: str
-    filename: str
+    """A decoy is about to hand out a bait file and needs a fresh canary token for it."""
+    src_ip: str = Field(..., max_length=64)
+    kind: str = Field(..., min_length=1, max_length=SHORT, pattern=r"^[a-z0-9_]+$")
+    filename: str = Field(..., min_length=1, max_length=512)
     with_cred: bool = False
+
+    _ip = field_validator("src_ip")(valid_ip)
 
 
 @app.get("/internal/persona")
@@ -192,12 +226,10 @@ async def mint_token(req: TokenReq, x_otm_key: Optional[str] = Header(None)):
     sess = store.session_for(req.src_ip, time.time())
     cred_user = cred_pass = None
     if req.with_cred:
-        import secrets
         cred_user = "svc_backup_" + secrets.token_hex(2)
         cred_pass = "Bk!" + secrets.token_urlsafe(9)
     aws_key = aws_secret = None
     if req.with_cred:  # every credential-bearing bait also carries AWS keys that alert when used
-        import secrets
         import string
         aws_key = "AKIA" + "".join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(16))
         aws_secret = "".join(secrets.choice(string.ascii_letters + string.digits + "/+") for _ in range(40))
@@ -209,11 +241,12 @@ async def mint_token(req: TokenReq, x_otm_key: Optional[str] = Header(None)):
 
 
 class ImproviseReq(BaseModel):
-    cmd: str
-    user: str = "deploy"
-    cwd: str = "/home/deploy"
-    session: str = ""
-    history: list = Field(default_factory=list)  # [[cmd, output], ...] earlier in this shell session
+    """An SSH command the decoy does not emulate, plus recent shell context for the model."""
+    cmd: str = Field(..., max_length=MAX_TEXT)
+    user: str = Field("deploy", max_length=SHORT)
+    cwd: str = Field("/home/deploy", max_length=1024)
+    session: str = Field("", max_length=SHORT)
+    history: List[Any] = Field(default_factory=list, max_length=200)  # [[cmd, output], ...] earlier in this shell
 
 
 @app.post("/internal/improvise")
@@ -238,7 +271,8 @@ async def internal_blocks(x_otm_key: Optional[str] = Header(None)):
 
 
 class Ack(BaseModel):
-    method: str
+    """Gateway confirms it enforced a block, and how (nftables or proxy)."""
+    method: str = Field(..., max_length=SHORT)
 
 
 @app.post("/internal/blocks/{bid}/ack")
@@ -255,8 +289,11 @@ async def block_ack(bid: int, ack: Ack, x_otm_key: Optional[str] = Header(None))
 
 
 class Refused(BaseModel):
-    ip: str
-    count: int
+    """Gateway reports how many connections from a blocked IP it has refused so far."""
+    ip: str = Field(..., max_length=64)
+    count: int = Field(..., ge=0, le=10_000_000)
+
+    _ip = field_validator("ip")(valid_ip)
 
 
 @app.post("/internal/refused")
@@ -326,7 +363,7 @@ async def api_sessions():
 
 
 @app.get("/api/sessions/{sid}")
-async def api_session(sid: str):
+async def api_session(sid: str = SessionId):
     s = store.get_session(sid)
     if not s:
         raise HTTPException(404)
@@ -334,12 +371,14 @@ async def api_session(sid: str):
 
 
 @app.get("/api/events")
-async def api_events(session_id: Optional[str] = None, limit: int = 300, after_id: int = 0):
+async def api_events(session_id: Optional[str] = Query(None, pattern=r"^S-[0-9A-F]{4,16}$"),
+                     limit: int = Query(300, ge=1, le=5000), after_id: int = Query(0, ge=0)):
+    """Recorded events, newest first, optionally for one session."""
     return store.events(session_id, limit=limit, after_id=after_id)
 
 
 @app.get("/api/sessions/{sid}/cast")
-async def api_cast(sid: str):
+async def api_cast(sid: str = SessionId):
     """The SSH part of a session as an asciicast v2 file (plays in asciinema)."""
     evs = [e for e in store.events(sid, limit=5000) if e["decoy"] == "ssh" and e["kind"] == "command"]
     if not evs:
@@ -374,7 +413,8 @@ async def api_attack():
 
 
 @app.post("/api/sessions/{sid}/block/preview")
-async def block_preview(sid: str):
+async def block_preview(sid: str = SessionId):
+    """Build the firewall rule and run the safety checks without applying anything."""
     s = store.get_session(sid)
     if not s:
         raise HTTPException(404)
@@ -382,7 +422,8 @@ async def block_preview(sid: str):
 
 
 @app.post("/api/sessions/{sid}/block")
-async def block_apply(sid: str):
+async def block_apply(sid: str = SessionId):
+    """Apply a block for this session's IP (refused with 409 if a safety check fails)."""
     s = store.get_session(sid)
     if not s:
         raise HTTPException(404)
@@ -403,7 +444,7 @@ async def block_apply(sid: str):
 
 
 @app.post("/api/sessions/{sid}/push/{provider}")
-async def push_dry_run(sid: str, provider: str):
+async def push_dry_run(provider: Literal["cloudflare", "aws"], sid: str = SessionId):
     """'Push to Cloudflare / AWS': returns the exact request that would be sent. Never calls a real API."""
     s = store.get_session(sid)
     if not s:
@@ -420,7 +461,7 @@ async def push_dry_run(sid: str, provider: str):
 
 
 @app.delete("/api/blocks/{bid}")
-async def block_remove(bid: int):
+async def block_remove(bid: int = PathParam(..., ge=1)):
     b = store.get_block(bid)
     if not b:
         raise HTTPException(404)
@@ -450,7 +491,8 @@ async def _llm_job(sid: str):
 
 
 @app.post("/api/sessions/{sid}/dossier")
-async def dossier_make(sid: str):
+async def dossier_make(sid: str = SessionId):
+    """Rules dossier now; an LLM dossier follows over the WebSocket when a provider is configured."""
     s = store.get_session(sid)
     if not s:
         raise HTTPException(404)
@@ -469,7 +511,7 @@ async def dossier_make(sid: str):
 
 
 @app.get("/api/sessions/{sid}/dossier")
-async def dossier_get(sid: str):
+async def dossier_get(sid: str = SessionId):
     d = store.get_dossier(sid)
     if not d:
         return None

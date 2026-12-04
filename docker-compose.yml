@@ -46,6 +46,7 @@ services:
       OTM_DECOY_HOSTNAMES: ${OTM_DECOY_HOSTNAMES:-}
       OTM_SSH_BANNERS: ${OTM_SSH_BANNERS:-}
       OTM_WEB_BANNERS: ${OTM_WEB_BANNERS:-}
+      OTM_DASHBOARD_TOKEN: ${OTM_DASHBOARD_TOKEN:-}  # optional: require a token for the dashboard API
     volumes: [otm-data:/data]
     ports: ["8000:8000"]
     networks: [trap, mgmt, backend]
@@ -131,6 +132,7 @@ services:
       DNS_HOST: canary-dns
       DNS_PORT: "5353"
       ENGINE: http://engine:8000
+      OTM_DASHBOARD_TOKEN: ${OTM_DASHBOARD_TOKEN:-}
       CANARY_DOMAIN: ${OTM_CANARY_DOMAIN:-cnry.offthemap.lan}
     volumes: ["./loot:/demo/loot"]
     networks: [edge, mgmt]
@@ -149,6 +151,7 @@ services:
       DNS_HOST: canary-dns
       DNS_PORT: "5353"
       ENGINE: http://engine:8000
+      OTM_DASHBOARD_TOKEN: ${OTM_DASHBOARD_TOKEN:-}
       CANARY_DOMAIN: ${OTM_CANARY_DOMAIN:-cnry.offthemap.lan}
     volumes: ["./loot:/demo/loot"]
     networks: [edge2, mgmt]

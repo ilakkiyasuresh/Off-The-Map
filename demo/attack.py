@@ -21,6 +21,8 @@ WEB = f"http://{T}:{os.environ.get('WEB_PORT', '8080')}"
 APP = f"http://{T}:{os.environ.get('APP_PORT', '8088')}"
 SSH_PORT = int(os.environ.get("SSH_PORT", 2222))
 ENGINE = os.environ.get("ENGINE", f"http://{T}:8000")
+_DASH_TOKEN = os.environ.get("OTM_DASHBOARD_TOKEN", "")
+API_HEADERS = {"Authorization": f"Bearer {_DASH_TOKEN}"} if _DASH_TOKEN else {}  # only needed when the dashboard token is set
 LOOT = Path(os.environ.get("LOOT", "loot"))
 
 C = {"r": "\033[31m", "g": "\033[32m", "y": "\033[33m", "c": "\033[36m", "d": "\033[2m", "b": "\033[1m", "x": "\033[0m"}
@@ -242,10 +244,10 @@ def phase_wait_block(auto: bool):
     say("\n[6] Attacker keeps poking the real app. Defender: click BLOCK on the dashboard.", "b")
     if auto:
         pause(2)
-        sessions = requests.get(ENGINE + "/api/sessions", timeout=5).json()
+        sessions = requests.get(ENGINE + "/api/sessions", headers=API_HEADERS, timeout=5).json()
         ip = my_ip()
         me = next((s for s in sessions if s["src_ip"] == ip), None) or next(s for s in sessions if "ssh" in s["decoys"])
-        r = requests.post(f"{ENGINE}/api/sessions/{me['id']}/block", timeout=5)
+        r = requests.post(f"{ENGINE}/api/sessions/{me['id']}/block", headers=API_HEADERS, timeout=5)
         say(f"  (auto-block) defender clicked Block on {me['id']} ({me['src_ip']}): HTTP {r.status_code}", "y")
     t0 = time.time()
     while time.time() - t0 < 180:
