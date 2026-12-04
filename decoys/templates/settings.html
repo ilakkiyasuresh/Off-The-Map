@@ -2,8 +2,8 @@
 <h1>Deployment settings</h1>
 <div class="card"><h2>SSH deploy access</h2>
 <p class="muted">Used by the CI pipeline. TODO: move to Vault (ticket OPS-2291).</p>
-<pre>Host ops-db-01
-    HostName ops-db-01.corp.lan
+<pre>Host {{ host }}
+    HostName {{ host }}.corp.lan
     Port 2222
     User deploy
     # password: D3ploy!2024</pre></div>
@@ -13,7 +13,7 @@
 pass: Payr0ll!Adm1n</pre></div>
 <div class="card"><h2>config/production.yml</h2>
 <pre>database:
-  host: ops-db-01.corp.lan
+  host: {{ host }}.corp.lan
   name: acme_prod
   user: ops_ro
 backups:

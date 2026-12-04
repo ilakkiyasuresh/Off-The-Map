@@ -2,7 +2,9 @@
 import copy
 import posixpath
 
-HOSTNAME = "ops-db-01"
+import persona
+
+HOSTNAME = persona.HOST  # rotates on startup (see engine/persona.py)
 
 PASSWD = """root:x:0:0:root:/root:/bin/bash
 daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin
@@ -179,6 +181,10 @@ MTIMES = {"/home/deploy/.bash_history": "Dec  3 18:42", "/home/deploy/notes.txt"
 _DATES = ["Mar 14  2023", "Aug  2  2023", "Jan 19  2024", "Jun  7  2024", "Sep 30 16:20", "Oct 24 09:12", "Nov  6 06:31", "Nov 28 02:14"]
 SIZES = {"/home/deploy/backups/acme_prod_2024-11-28.sql.gz": 48211337, "/var/log/auth.log": 1843211, "/var/log/syslog": 9927340,
          "/var/log/kern.log": 211043}
+
+
+BASE = {k: persona.fix(v) for k, v in BASE.items()}
+CRON_D = {k: persona.fix(v) for k, v in CRON_D.items()}
 
 
 class FakeFS:

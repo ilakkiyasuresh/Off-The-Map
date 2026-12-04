@@ -41,6 +41,10 @@ services:
       OTM_PROTECTED: ${OTM_PROTECTED:-}
       OTM_BEACON_BASE: ${OTM_BEACON_BASE:-http://localhost:8000}
       OTM_CANARY_DOMAIN: ${OTM_CANARY_DOMAIN:-cnry.offthemap.lan}
+      OTM_PERSONA_ROTATE: ${OTM_PERSONA_ROTATE:-1}
+      OTM_DECOY_HOSTNAMES: ${OTM_DECOY_HOSTNAMES:-}
+      OTM_SSH_BANNERS: ${OTM_SSH_BANNERS:-}
+      OTM_WEB_BANNERS: ${OTM_WEB_BANNERS:-}
     volumes: [otm-data:/data]
     ports: ["8000:8000"]
     networks: [trap, mgmt, backend]
@@ -86,6 +90,10 @@ services:
       <<: *common-env
       DNS_PORT: "5353"
       OTM_CANARY_DOMAIN: ${OTM_CANARY_DOMAIN:-cnry.offthemap.lan}
+      OTM_PERSONA_ROTATE: ${OTM_PERSONA_ROTATE:-1}
+      OTM_DECOY_HOSTNAMES: ${OTM_DECOY_HOSTNAMES:-}
+      OTM_SSH_BANNERS: ${OTM_SSH_BANNERS:-}
+      OTM_WEB_BANNERS: ${OTM_WEB_BANNERS:-}
     ports: ["15353:5353/udp", "15353:5353/tcp"]
     networks: [mgmt]
     depends_on: { engine: { condition: service_healthy } }

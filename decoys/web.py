@@ -12,11 +12,13 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from fastapi.templating import Jinja2Templates
 
 import bait
+import persona
 from client import emit, mint_token
 
 DECOY = "web"
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+templates.env.globals["host"] = persona.HOST
 SESSIONS: dict = {}
 
 WEAK = {"admin": {"admin", "admin123", "password", "Acme@123"}, "ops": {"ops", "ops123"}}
@@ -36,14 +38,14 @@ def user(req: Request):
 
 
 NGINX_404 = ("<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n<center><h1>404 Not Found</h1></center>\r\n"
-             "<hr><center>nginx/1.18.0 (Ubuntu)</center>\r\n</body>\r\n</html>\r\n")
+             "<hr><center>" + persona.WEB_BANNER + "</center>\r\n</body>\r\n</html>\r\n")
 NGINX_403 = NGINX_404.replace("404 Not Found", "403 Forbidden")
 
 
 @app.middleware("http")
 async def telemetry(request: Request, call_next):
     resp = await call_next(request)
-    resp.headers["Server"] = "nginx/1.18.0 (Ubuntu)"
+    resp.headers["Server"] = persona.WEB_BANNER
     resp.headers["X-Powered-By"] = "PHP/7.4.3"
     if not request.url.path.startswith(("/static", "/healthz")):
         emit(DECOY, ip(request), "http_request",

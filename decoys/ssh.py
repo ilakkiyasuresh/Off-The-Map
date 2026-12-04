@@ -18,6 +18,7 @@ import asyncssh
 
 import bait
 from client import emit, emit_wait, improvise, mint_token
+import persona
 from fakefs import HOSTNAME, FakeFS
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -729,7 +730,7 @@ async def handle_conn(sock: socket.socket, addr, key):
     try:
         await asyncssh.run_server(
             sock, server_host_keys=[key], server_factory=lambda: DecoyServer(real_ip),
-            process_factory=handle_process, server_version="OpenSSH_8.2p1 Ubuntu-4ubuntu0.5",
+            process_factory=handle_process, server_version=persona.SSH_BANNER,
             login_timeout=120, keepalive_interval=30,
         )
     except Exception as exc:

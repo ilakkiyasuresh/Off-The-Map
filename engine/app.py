@@ -7,6 +7,8 @@ import os
 import re
 import secrets
 import time
+
+from persona import PERSONA
 from pathlib import Path
 from typing import Optional
 
@@ -168,6 +170,17 @@ class TokenReq(BaseModel):
     kind: str
     filename: str
     with_cred: bool = False
+
+
+@app.get("/internal/persona")
+async def internal_persona(x_otm_key: Optional[str] = Header(None)):
+    check_key(x_otm_key)
+    return PERSONA
+
+
+@app.get("/api/persona")
+async def api_persona():
+    return PERSONA
 
 
 @app.post("/internal/token")

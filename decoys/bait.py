@@ -156,3 +156,10 @@ def breadcrumb_content(theme: str, tok: dict) -> str:
     rows = employees()
     lines = ["emp_id,name,role,salary_inr,bank_ifsc"] + [f"{e['id']},{e['name']},{e['role']},{e['salary_inr']},HDFC000{e['id']:04d}" for e in rows]
     return "\n".join(lines) + f"\n# export ref {tok['beacon_url']}\n"
+
+
+# The bait text names the decoy host; keep it in step with the rotating persona.
+import persona as _persona  # noqa: E402
+
+for _f in ("sql_dump", "env_file", "breadcrumb_content"):
+    globals()[_f] = (lambda f: lambda *a, **k: _persona.fix(f(*a, **k)))(globals()[_f])

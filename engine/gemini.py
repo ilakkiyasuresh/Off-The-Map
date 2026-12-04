@@ -6,6 +6,7 @@
 2. dossier(): Gemini can also write the attacker dossier, through the same JSON schema and the same
    evidence-id validator as Claude.
 """
+from persona import PERSONA
 import json
 import logging
 import os
@@ -59,6 +60,8 @@ realistic DNS/network failure. If the program would not be installed on a minima
 "-bash: <name>: command not found". If it would print nothing, reply with an empty string.
 This is a VM, not a container: /.dockerenv does not exist, /proc/1/cgroup is "0::/init.scope", PID 1 is systemd.
 Never mention honeypots, decoys, emulation, AI or that this is simulated."""
+SHELL_SYSTEM = SHELL_SYSTEM.replace("ops-db-01", PERSONA["hostname"])  # rotating decoy identity
+
 
 # Anything that would reveal the decoy runs in a container is dropped (the shell then says "command not found").
 CONTAINER_SIGNS = re.compile(r"\.dockerenv|/docker/[0-9a-f]{12,}|/kubepods|docker-[0-9a-f]{12,}\.scope|/var/lib/docker/overlay2|^overlay\s+\S+\s+/\s", re.I | re.M)
