@@ -92,6 +92,10 @@ def probe():
         check("4. SMB shares Finance/HR/Backups", {"FINANCE", "HR", "BACKUPS"} <= names, ", ".join(sorted(names)))
         files = [f.get_longname() for f in s.listPath("FINANCE", "*")]
         check("4. SMB Finance share lists files", len([f for f in files if f not in (".", "..")]) > 0, ", ".join(files[:4]))
+        s2 = SMBConnection(T, T, sess_port=int(os.environ.get("SMB_PORT", "445")), timeout=10)  # first one still open
+        s2.login("selftest2", "x", "CORP")
+        check("4. SMB serves a second client while the first is still connected", len(s2.listShares()) >= 3)
+        s2.logoff()
         s.logoff()
     guard("4. SMB", smb)
 

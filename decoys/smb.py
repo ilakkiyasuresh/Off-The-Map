@@ -19,6 +19,42 @@ import time
 import httpx
 from impacket import smb3structs as smb2, smbserver
 from impacket.smbserver import SimpleSMBServer
+from impacket.dcerpc.v5.rpcrt import DCERPCServer
+
+
+# impacket's built-in RPC services (srvsvc for share listing, wkssvc) serve ONE client at a time: a single
+# idle or half-dead connection (an attacker who never closes, a killed container) made every later share
+# listing time out. Serve each RPC client in its own thread, with an idle timeout.
+def _rpc_serve_one(worker):
+    try:
+        worker._clientSock.settimeout(120)
+        while True:
+            data = worker.recv()
+            if data is None:
+                break
+            answer = worker.processRequest(data)
+            if answer is not None:
+                worker.send(answer)
+    except Exception:
+        pass
+    finally:
+        try:
+            worker._clientSock.close()
+        except OSError:
+            pass
+
+
+def _rpc_threaded_run(self):
+    import copy
+    self._sock.listen(50)
+    while True:
+        cs, _ = self._sock.accept()
+        worker = copy.copy(self)  # shares the registered callbacks; per-client socket and bind state
+        worker._clientSock, worker._boundUUID, worker._callid = cs, b"", 1
+        threading.Thread(target=_rpc_serve_one, args=(worker,), daemon=True).start()
+
+
+DCERPCServer.run = _rpc_threaded_run
 
 import bait
 
