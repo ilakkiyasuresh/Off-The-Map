@@ -128,7 +128,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .fp { word-break: break-word; margin-top: 2px; }
 .welcome p { margin: 6px 0 0; max-width: 680px; }
 
-.story { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+.story { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
 .story li { position: relative; text-align: center; padding: 0 4px; }
 .story li::before { content: ""; position: absolute; top: 14px; left: -50%; width: 100%; height: 2px; background: var(--line2); z-index: 0; }
 .story li:first-child::before { display: none; }
@@ -238,3 +238,13 @@ pre { background: #05080f; border: 1px solid var(--line); border-radius: 8px; pa
 .cloudpush .cp-btns button { flex: 1; }
 .cloudpush pre { white-space: pre-wrap; word-break: break-all; max-height: 260px; overflow: auto; }
 .badge.dryrun { background: color-mix(in srgb, #f59e0b 18%, transparent); color: #fbbf24; border-color: #b45309; margin-left: 6px; }
+
+/* new decoys and event types */
+.d-smb { color: #fcd34d; background: #2e2207; } .d-realapp { color: #f0abfc; background: #2e0b33; }
+.ktag { display: inline-block; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 0 5px; margin-right: 6px; border-radius: 4px; background: var(--panel3); color: var(--muted); vertical-align: 1px; }
+.k-honeytoken_used, .k-canary_aws, .k-canary_cred, .k-canary_dns, .k-canary_http, .k-smb_download { background: var(--crit-d); color: #fca5a5; }
+.k-returning_attacker { background: #3b1d5c; color: #d8b4fe; }
+.k-cloud_push_dry_run { background: color-mix(in srgb, #f59e0b 18%, transparent); color: #fbbf24; }
+.badge.returning { background: #3b1d5c; color: #d8b4fe; border-color: #7e22ce; margin-right: 6px; }
+.returning-banner { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0 4px; padding: 10px 12px; border-radius: 10px; border: 1px solid #7e22ce; background: color-mix(in srgb, #7e22ce 14%, transparent); color: #e9d5ff; }
+.returning-banner .rb-btns { display: flex; gap: 8px; flex-wrap: wrap; }

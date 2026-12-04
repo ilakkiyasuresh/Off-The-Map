@@ -22,6 +22,18 @@ const ago = (ts: number, now: number) => {
 
 interface Toast { id: number; ev: MEvent }
 
+// Friendly decoy labels for the feed and timeline.
+const DECOY_LABEL: Record<string, string> = { web: "Web", ssh: "SSH", smb: "SMB", realapp: "Real app", canary: "Canary", engine: "Engine", gateway: "Gateway" };
+const Decoy = ({ d }: { d: string }) => <span className={`decoy d-${d}`}>{DECOY_LABEL[d] ?? d}</span>;
+
+// Short tags for the event types that matter most, shown next to the summary.
+const KIND_TAG: Record<string, string> = {
+  honeytoken_used: "Honeytoken", returning_attacker: "Returning", canary_aws: "AWS keys used", canary_dns: "Phoned home",
+  canary_http: "Phoned home", canary_cred: "Creds reused", smb_download: "File stolen", smb_list: "Browsing",
+  smb_connect: "SMB connect", cloud_push_dry_run: "Dry run",
+};
+const KindTag = ({ k }: { k: string }) => (KIND_TAG[k] ? <span className={`ktag k-${k}`}>{KIND_TAG[k]}</span> : null);
+
 export default function App() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -36,6 +48,7 @@ export default function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [attack, setAttack] = useState<{ tactics: string[]; techniques: Technique[] } | null>(null);
   const [connected, setConnected] = useState(false);
+  const [persona, setPersona] = useState<{ hostname: string; ssh_banner: string; web_banner: string } | null>(null);
   const [cfg, setCfg] = useState<{ dossier_provider: string | null; gemini: boolean; gemini_model: string | null } | null>(null);
   const [now, setNow] = useState(Date.now() / 1000);
   const [tab, setTab] = useState<"replay" | "timeline">("replay");
@@ -56,6 +69,7 @@ export default function App() {
     refreshLists().catch(() => {});
     api<{ tactics: string[]; techniques: Technique[] }>("/api/attack").then(setAttack).catch(() => {});
     api<{ dossier_provider: string | null; gemini: boolean; gemini_model: string | null }>("/api/config").then(setCfg).catch(() => {});
+    api<{ hostname: string; ssh_banner: string; web_banner: string }>("/api/persona").then(setPersona).catch(() => {});
     const t = setInterval(() => setNow(Date.now() / 1000), 250);
     return () => clearInterval(t);
   }, [refreshLists]);
@@ -170,9 +184,10 @@ export default function App() {
     const fired = sessTokens.filter((t) => t.first_fired).map((t) => t.first_fired as number);
     return [
       { key: "detect", title: "Detected", hint: "touched a decoy", at: session.first_seen },
-      { key: "trap", title: "Trapped", hint: "working inside a fake system", at: first(["auth_success", "command", "db_browse", "db_query", "sqli"]) },
+      { key: "trap", title: "Trapped", hint: "working inside a fake system", at: first(["auth_success", "command", "db_browse", "db_query", "sqli", "smb_share", "smb_list"]) },
       { key: "bait", title: "Bait stolen", hint: `${sessTokens.length || "no"} tracked file${sessTokens.length === 1 ? "" : "s"}`, at: stolen },
       { key: "phone", title: "Bait phoned home", hint: "stolen file was opened", at: fired.length ? Math.min(...fired) : null },
+      { key: "abuse", title: "Stolen creds used", hint: "planted admin or AWS keys", at: first(["honeytoken_used", "canary_aws", "canary_cred"]) },
       { key: "profile", title: "Profiled", hint: "AI threat profile", at: dossier?.created ?? null },
       { key: "block", title: "Blocked", hint: "firewall rule enforced", at: session.blocked_at ?? (block?.enforced_at ?? null) },
     ];
@@ -193,6 +208,7 @@ export default function App() {
         </div>
         <div className={`status status-${status}`}><span className="dot" />{statusText}</div>
         <div className="top-right">
+          {persona && <div className="pill" title={`Decoy identity, rotated at startup: ${persona.ssh_banner} · ${persona.web_banner}`}>Decoy host {persona.hostname}</div>}
           <div className={`pill ai ${cfg?.gemini ? "on" : ""}`} title={cfg?.gemini ? `Gemini (${cfg.gemini_model}) writes realistic replies for unknown shell commands; profiles by ${cfg.dossier_provider}` : "Set GEMINI_API_KEY to enable live shell improvisation"}>
             ✦ {cfg?.gemini ? "Gemini AI active" : "Gemini AI off"}
           </div>
@@ -223,6 +239,7 @@ export default function App() {
                 <li key={s.id} className={`${s.id === selected ? "sel" : ""} sev-${s.status === "blocked" ? "blocked" : s.max_severity}`} onClick={() => setSelected(s.id)}>
                   <div className="row1">
                     <span className="ip mono">{s.src_ip}</span>
+                    {s.returning_of && <span className="badge returning" title={`same fingerprint as ${s.returning_of} (${s.returning_ip})`}>Returning</span>}
                     {s.allowlisted && <span className="badge allow" title={`allowlisted: ${s.allowlisted}`}>Allowlisted</span>}
                     {s.status === "blocked" ? <span className="badge blocked">Blocked</span> : <span className={`badge sev-${s.max_severity}`}>{s.max_severity}</span>}
                   </div>
@@ -254,8 +271,8 @@ export default function App() {
               {feed.slice(0, 60).map((e) => (
                 <li key={e.id} className={`sev-${e.severity}`} onClick={() => setSelected(e.session_id)}>
                   <span className="t mono">{fmtTime(e.ts)}</span>
-                  <span className={`decoy d-${e.decoy}`}>{e.decoy}</span>
-                  <span className="s">{e.summary}</span>
+                  <Decoy d={e.decoy} />
+                  <span className="s"><KindTag k={e.kind} />{e.summary}</span>
                 </li>
               ))}
             </ul>
@@ -277,6 +294,18 @@ export default function App() {
                   </div>
                   {session.status === "blocked" ? <span className="badge blocked lg">Blocked</span> : <span className={`badge sev-${session.max_severity} lg`}>{session.max_severity} risk</span>}
                 </div>
+                {session.returning_of && (
+                  <div className="returning-banner">
+                    <div>
+                      <b>Returning attacker (was {session.returning_ip})</b>
+                      <div className="small">Same fingerprint as session <span className="mono">{session.returning_of}</span>: new IP, same person or tooling.</div>
+                    </div>
+                    <div className="rb-btns">
+                      <button onClick={() => setSelected(session.returning_of!)}>Open old session</button>
+                      {!block && !session.allowlisted && <button className="danger" onClick={applyBlock}>Block new IP {session.src_ip}</button>}
+                    </div>
+                  </div>
+                )}
                 <ol className="story">
                   {story.map((st, i) => (
                     <li key={st.key} className={st.at ? "done" : ""}>
@@ -290,7 +319,7 @@ export default function App() {
             ) : (
               <div className="welcome">
                 <div className="big">Waiting for an intruder</div>
-                <p className="muted">Decoys are live: a fake admin console and database on port 8080, and a fake Linux server on SSH port 2222. The first attacker to touch one is selected here automatically, and you can watch every move they make.</p>
+                <p className="muted">Decoys are live: a fake admin console and database on port 8080, a fake Linux server on SSH port 2222, and a fake Windows file server (SMB) on port 1445. The first attacker to touch one is selected here automatically, and you can watch every move they make.</p>
               </div>
             )}
           </div>
@@ -316,8 +345,8 @@ export default function App() {
                       <tr key={e.id} className={`sev-${e.severity}`} onClick={() => jump(e.id)}>
                         <td className="mono muted">#{e.id}</td>
                         <td className="mono muted">{fmtTime(e.ts)}</td>
-                        <td><span className={`decoy d-${e.decoy}`}>{e.decoy}</span></td>
-                        <td className="s">{e.summary}</td>
+                        <td><Decoy d={e.decoy} /></td>
+                        <td className="s"><KindTag k={e.kind} />{e.summary}</td>
                         <td>{e.techniques.map((t) => <span key={t.id} className="ttp" title={t.name}>{t.id}</span>)}</td>
                       </tr>
                     ))}
