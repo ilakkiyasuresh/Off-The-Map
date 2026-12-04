@@ -34,6 +34,15 @@ export interface Session {
   returning_ip?: string | null;
 }
 
+export interface CloudPush {
+  provider: string;
+  dry_run: boolean;
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
 export interface Token {
   token: string;
   kind: string;

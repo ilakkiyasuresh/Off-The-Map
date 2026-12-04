@@ -1,7 +1,7 @@
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Replay, type ReplayHandle } from "./Replay";
-import type { Block, Dossier, MEvent, Rule, Session, Stats, Technique, Token } from "./types";
+import type { Block, CloudPush, Dossier, MEvent, Rule, Session, Stats, Technique, Token } from "./types";
 
 const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
   const r = await fetch(path, init);
@@ -146,6 +146,11 @@ export default function App() {
     const r = await api<{ block?: Block; rule?: Rule }>(`/api/sessions/${selected}/block`, { method: "POST" });
     if (r.block) setBlocks((bs) => [r.block!, ...bs.filter((b) => b.id !== r.block!.id)]);
     if (r.rule) setPreview(r.rule);
+  };
+  const [push, setPush] = useState<CloudPush | null>(null);
+  useEffect(() => setPush(null), [selected]);
+  const pushCloud = async (provider: "cloudflare" | "aws") => {
+    if (selected) setPush(await api<CloudPush>(`/api/sessions/${selected}/push/${provider}`, { method: "POST" }));
   };
   const unblock = async (id: number) => { await api(`/api/blocks/${id}`, { method: "DELETE" }); };
   const resetAll = async () => {
@@ -391,6 +396,21 @@ export default function App() {
                 <div className="refused"><b>{session?.refused_attempts ?? 0}</b> attacker connection attempts refused since</div>
                 <pre className="mono small">{block.rule.dialects.nftables}</pre>
                 <button onClick={() => unblock(block.id)}>Remove block</button>
+              </div>
+            )}
+            {selected && !session?.allowlisted && (
+              <div className="cloudpush">
+                <div className="f-l">Push to the cloud edge <span className="badge dryrun">dry run</span></div>
+                <div className="cp-btns">
+                  <button onClick={() => pushCloud("cloudflare")}>Push to Cloudflare</button>
+                  <button onClick={() => pushCloud("aws")}>Push to AWS</button>
+                </div>
+                {push && push.method && (
+                  <div className="cp-req">
+                    <div className="small"><span className="badge dryrun">dry run</span> {push.provider}: not sent. This is the exact request.</div>
+                    <pre className="mono small">{`${push.method} ${push.url}\n${Object.entries(push.headers).map(([k, v]) => `${k}: ${v}`).join("\n")}\n\n${JSON.stringify(push.body, null, 2)}`}</pre>
+                  </div>
+                )}
               </div>
             )}
             {sessTokens.length > 0 && (

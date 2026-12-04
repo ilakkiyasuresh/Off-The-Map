@@ -402,6 +402,23 @@ async def block_apply(sid: str):
     return {"block": b}
 
 
+@app.post("/api/sessions/{sid}/push/{provider}")
+async def push_dry_run(sid: str, provider: str):
+    """'Push to Cloudflare / AWS': returns the exact request that would be sent. Never calls a real API."""
+    s = store.get_session(sid)
+    if not s:
+        raise HTTPException(404)
+    if provider not in ("cloudflare", "aws"):
+        raise HTTPException(400, "provider must be cloudflare or aws")
+    rule = resp.build_rule(s["src_ip"], sid)
+    if not rule["allowed"]:
+        return JSONResponse({"error": "safety check failed", "rule": rule}, status_code=409)
+    req = resp.cloud_push_request(provider, s["src_ip"], sid)
+    await record("engine", s["src_ip"], "cloud_push_dry_run",
+                 {"provider": req["provider"], "method": req["method"], "url": req["url"], "ip": s["src_ip"]}, session_id=sid)
+    return req
+
+
 @app.delete("/api/blocks/{bid}")
 async def block_remove(bid: int):
     b = store.get_block(bid)

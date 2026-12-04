@@ -181,6 +181,9 @@ def tag(kind: str, decoy: str, p: dict) -> tuple:
     elif kind == "block_applied":
         sev = "info"
         summary = f"Block rule applied for {p.get('ip')} (TTL {p.get('ttl_h')} h)"
+    elif kind == "cloud_push_dry_run":
+        sev = "info"
+        summary = f"Dry run: built {p.get('provider')} block request for {p.get('ip')} ({p.get('method')} {p.get('url')}), not sent"
     elif kind == "block_enforced":
         sev = "info"
         summary = f"Gateway enforcing block on {p.get('ip')} via {p.get('method')}"

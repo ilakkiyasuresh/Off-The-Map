@@ -71,6 +71,30 @@ def safety_checks(ip: str) -> list:
     return checks
 
 
+def cloud_push_request(provider: str, ip: str, session_id: str) -> dict:
+    """The exact API call that would push this block to a cloud firewall. Built only, never sent (dry run).
+    Account ids come from env if set; the auth token is always shown as a placeholder."""
+    v6 = ":" in ip
+    cidr = f"{ip}/{128 if v6 else 32}"
+    if provider == "cloudflare":
+        zone = os.environ.get("CF_ZONE_ID", "<CF_ZONE_ID>")
+        return {"provider": "Cloudflare", "dry_run": True, "method": "POST",
+                "url": f"https://api.cloudflare.com/client/v4/zones/{zone}/firewall/access_rules/rules",
+                "headers": {"Authorization": "Bearer <CF_API_TOKEN>", "Content-Type": "application/json"},
+                "body": {"mode": "block", "configuration": {"target": "ip6" if v6 else "ip", "value": ip},
+                         "notes": f"Off The Map {session_id}: attacker seen on decoys"}}
+    if provider == "aws":
+        region = os.environ.get("AWS_REGION", "ap-south-1")
+        return {"provider": "AWS WAF", "dry_run": True, "method": "POST",
+                "url": f"https://wafv2.{region}.amazonaws.com/",
+                "headers": {"Content-Type": "application/x-amz-json-1.1", "X-Amz-Target": "AWSWAF_20190729.UpdateIPSet",
+                            "Authorization": "AWS4-HMAC-SHA256 Credential=<AWS_ACCESS_KEY_ID>/... (SigV4)"},
+                "body": {"Name": os.environ.get("AWS_WAF_IPSET_NAME", "off-the-map-blocklist"), "Scope": "REGIONAL",
+                         "Id": os.environ.get("AWS_WAF_IPSET_ID", "<IPSET_ID>"), "Addresses": [cidr],
+                         "LockToken": "<from GetIPSet>", "Description": f"Off The Map {session_id}"}}
+    raise ValueError(provider)
+
+
 def build_rule(ip: str, session_id: str, ttl_s: int = DEFAULT_TTL_S) -> dict:
     v6 = ":" in ip
     fam = "ip6" if v6 else "ip"
