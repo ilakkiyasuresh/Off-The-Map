@@ -15,14 +15,14 @@ import urllib.request
 from dnslib import QTYPE, RCODE, RR, A, DNSRecord
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-log = logging.getLogger("mirage.dns")
+log = logging.getLogger("otm.dns")
 
-DOMAIN = os.environ.get("MIRAGE_CANARY_DOMAIN", "cnry.mirage.lan").strip(".").lower()
-ENGINE = os.environ.get("MIRAGE_ENGINE_URL", "http://engine:8000")
-KEY = os.environ.get("MIRAGE_INTERNAL_KEY", "change-me")
-ANSWER_IP = os.environ.get("MIRAGE_CANARY_ANSWER_IP", "127.0.0.1")
-LURE_IP = os.environ.get("MIRAGE_LURE_IP", "127.0.0.1")
-LURES = {n.strip().lower() for n in os.environ.get("MIRAGE_LURE_NAMES", "db-backup.corp.lan,ops-console.corp.lan,ops-db-01.corp.lan").split(",") if n.strip()}
+DOMAIN = os.environ.get("OTM_CANARY_DOMAIN", "cnry.offthemap.lan").strip(".").lower()
+ENGINE = os.environ.get("OTM_ENGINE_URL", "http://engine:8000")
+KEY = os.environ.get("OTM_INTERNAL_KEY", "change-me")
+ANSWER_IP = os.environ.get("OTM_CANARY_ANSWER_IP", "127.0.0.1")
+LURE_IP = os.environ.get("OTM_LURE_IP", "127.0.0.1")
+LURES = {n.strip().lower() for n in os.environ.get("OTM_LURE_NAMES", "db-backup.corp.lan,ops-console.corp.lan,ops-db-01.corp.lan").split(",") if n.strip()}
 PORT = int(os.environ.get("DNS_PORT", 53))
 
 
@@ -30,7 +30,7 @@ def report(token: str, client_ip: str, qname: str, qtype: str):
     body = json.dumps({"decoy": "canary", "src_ip": client_ip, "kind": "canary_dns",
                        "payload": {"token": token, "qname": qname, "qtype": qtype, "opener_ip": client_ip}}).encode()
     req = urllib.request.Request(f"{ENGINE}/internal/event", data=body, method="POST",
-                                 headers={"Content-Type": "application/json", "X-Mirage-Key": KEY})
+                                 headers={"Content-Type": "application/json", "X-OTM-Key": KEY})
     try:
         urllib.request.urlopen(req, timeout=3).read()
     except Exception as exc:

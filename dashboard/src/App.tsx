@@ -35,6 +35,7 @@ export default function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [attack, setAttack] = useState<{ tactics: string[]; techniques: Technique[] } | null>(null);
   const [connected, setConnected] = useState(false);
+  const [cfg, setCfg] = useState<{ dossier_provider: string | null; gemini: boolean; gemini_model: string | null } | null>(null);
   const [now, setNow] = useState(Date.now() / 1000);
   const [tab, setTab] = useState<"replay" | "timeline">("replay");
   const replay = useRef<ReplayHandle>(null);
@@ -53,6 +54,7 @@ export default function App() {
   useEffect(() => {
     refreshLists().catch(() => {});
     api<{ tactics: string[]; techniques: Technique[] }>("/api/attack").then(setAttack).catch(() => {});
+    api<{ dossier_provider: string | null; gemini: boolean; gemini_model: string | null }>("/api/config").then(setCfg).catch(() => {});
     const t = setInterval(() => setNow(Date.now() / 1000), 250);
     return () => clearInterval(t);
   }, [refreshLists]);
@@ -155,7 +157,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="top">
-        <div className="brand"><span className="logo">◎</span> MIRAGE <span className="sub">living hacker trap</span></div>
+        <div className="brand"><span className="logo">◎</span> OFF THE MAP <span className="sub">living hacker trap</span></div>
         <div className="chips">
           <Chip label="live attackers" value={stats?.active_sessions ?? 0} tone={stats?.active_sessions ? "hot" : undefined} />
           <Chip label="events" value={stats?.events ?? 0} />
@@ -166,6 +168,9 @@ export default function App() {
         <div className={`ttb ${session?.blocked_at ? "done" : session ? "running" : ""}`}>
           <div className="ttb-label">first touch → block</div>
           <div className="ttb-value">{ttb === null ? "--:--" : fmtDur(ttb)}</div>
+        </div>
+        <div className={`ai ${cfg?.gemini ? "on" : ""}`} title={cfg?.gemini ? `Gemini (${cfg.gemini_model}) improvises unknown shell commands; dossier by ${cfg.dossier_provider}` : "Set GEMINI_API_KEY to enable live shell improvisation"}>
+          {cfg?.gemini ? "✦ Gemini live" : "✦ Gemini off"}
         </div>
         <div className={`conn ${connected ? "on" : ""}`} title={connected ? "live" : "reconnecting"}>{connected ? "● live" : "○ offline"}</div>
       </header>
@@ -319,12 +324,12 @@ export default function App() {
               <h2>Attacker dossier</h2>
               <button disabled={!selected || dossierBusy} onClick={makeDossier}>{dossier ? "Refresh" : "Generate"}</button>
             </div>
-            {!dossier && <p className="muted">Rules tag every event instantly. Generate builds the dossier; with an API key, Claude enriches it and every claim must cite real events.</p>}
+            {!dossier && <p className="muted">Rules tag every event instantly. Generate builds the dossier; with a Claude or Gemini key the model enriches it, and every claim must cite real events.</p>}
             {dossier && (
               <div className="dossier">
                 <div className="src">
-                  {dossier.source === "claude" ? <span className="badge ok">Claude · validated</span> : <span className="badge dim">rules</span>}
-                  {dossier.llm_pending && <span className="muted small"> · Claude is reading the session…</span>}
+                  {dossier.source === "rules" ? <span className="badge dim">rules</span> : <span className="badge ok">{dossier.source === "gemini" ? "Gemini" : "Claude"} · validated</span>}
+                  {dossier.llm_pending && <span className="muted small"> · {cfg?.dossier_provider === "gemini" ? "Gemini" : "Claude"} is reading the session…</span>}
                   {!!dossier.data.dropped_claims && <span className="muted small"> · {dossier.data.dropped_claims} uncited claim(s) dropped</span>}
                 </div>
                 <dl>

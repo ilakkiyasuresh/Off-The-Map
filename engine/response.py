@@ -3,7 +3,7 @@ import ipaddress
 import json
 import os
 
-DEFAULT_TTL_S = int(os.environ.get("MIRAGE_BLOCK_TTL_S", 24 * 3600))
+DEFAULT_TTL_S = int(os.environ.get("OTM_BLOCK_TTL_S", 24 * 3600))
 
 
 def _cidrs(env: str) -> list:
@@ -31,12 +31,12 @@ def safety_checks(ip: str) -> list:
     checks.append({"name": "Not loopback / unspecified / multicast", "ok": not bad, "hard": True,
                    "detail": "would break the host itself" if bad else "routable host address"})
 
-    allow = _cidrs("MIRAGE_ALLOWLIST")
+    allow = _cidrs("OTM_ALLOWLIST")
     hit = next((str(n) for n in allow if addr in n), None)
     checks.append({"name": "Not in admin allowlist", "ok": hit is None, "hard": True,
                    "detail": f"matches allowlisted {hit}" if hit else f"{len(allow)} allowlisted range(s) checked"})
 
-    protected = _cidrs("MIRAGE_PROTECTED")
+    protected = _cidrs("OTM_PROTECTED")
     hit = next((str(n) for n in protected if addr in n), None)
     checks.append({"name": "Not a protected infrastructure range", "ok": hit is None, "hard": True,
                    "detail": f"inside protected {hit} (gateway / DNS / admin)" if hit else "outside gateway, DNS and admin ranges"})
@@ -65,18 +65,18 @@ def build_rule(ip: str, session_id: str, ttl_s: int = DEFAULT_TTL_S) -> dict:
         "allowed": all(c["ok"] for c in checks if c["hard"]),
         "dialects": {
             "nftables": (
-                "table inet mirage {\n"
+                "table inet otm {\n"
                 "  chain input { type filter hook input priority -10; policy accept;\n"
-                f"    {fam} saddr {ip} counter reject with tcp reset comment \"mirage {session_id}\"\n"
+                f"    {fam} saddr {ip} counter reject with tcp reset comment \"otm {session_id}\"\n"
                 "  }\n}"
             ),
-            "iptables": f"iptables -I INPUT -s {ip} -p tcp -j REJECT --reject-with tcp-reset -m comment --comment 'mirage {session_id}'",
+            "iptables": f"iptables -I INPUT -s {ip} -p tcp -j REJECT --reject-with tcp-reset -m comment --comment 'otm {session_id}'",
             "aws_network_acl": json.dumps({
                 "NetworkAclId": "acl-REPLACE_ME", "RuleNumber": 90, "Protocol": "-1", "RuleAction": "deny",
                 "Egress": False, ("Ipv6CidrBlock" if v6 else "CidrBlock"): f"{ip}/{128 if v6 else 32}",
             }, indent=2),
             "cloudflare": json.dumps({
-                "description": f"mirage {session_id}", "action": "block",
+                "description": f"otm {session_id}", "action": "block",
                 "expression": f"(ip.src eq {ip})",
             }, indent=2),
         },

@@ -4,7 +4,7 @@ import json
 
 PAGE = b"""<!doctype html><html><head><meta charset=utf-8><title>Acme Payroll</title>
 <style>body{font:15px system-ui;background:#f8fafc;margin:0}div{max-width:560px;margin:80px auto;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:28px}</style>
-</head><body><div><h2>Acme Payroll &middot; production</h2><p>This is the real application Mirage protects.
+</head><body><div><h2>Acme Payroll &middot; production</h2><p>This is the real application Off The Map protects.
 If you can read this, your address is not blocked.</p></div></body></html>"""
 
 

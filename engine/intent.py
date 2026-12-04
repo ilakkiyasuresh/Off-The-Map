@@ -11,7 +11,7 @@ import os
 import re
 from typing import Optional
 
-log = logging.getLogger("mirage.intent")
+log = logging.getLogger("otm.intent")
 
 # id -> (name, tactic)
 TECHNIQUES = {
@@ -133,7 +133,7 @@ def tag(kind: str, decoy: str, p: dict) -> tuple:
         cmd = p.get("cmd", "")
         tids = classify_command(cmd)
         sev = "high" if HIGH_TECH & set(tids) else ("medium" if tids else "low")
-        summary = f"$ {cmd}"
+        summary = f"$ {cmd}" + ("  [output by Gemini]" if p.get("improvised_by") else "")
     elif kind == "breadcrumb_planted":
         sev = "high"
         summary = f"Breadcrumb planted: attacker is hunting {p.get('theme')} -> {p.get('path')}"
@@ -290,22 +290,49 @@ correct techniques when the timeline clearly supports it.
 - confidence: 0 to 1."""
 
 
-def llm_dossier(session: dict, events: list) -> Optional[dict]:
-    """Call Claude for a cited dossier. Returns None when no credentials or on any failure."""
-    if os.environ.get("MIRAGE_DISABLE_LLM") == "1":
+def _user_prompt(session: dict, events: list) -> str:
+    return (
+        f"Session {session['id']} from {session['src_ip']}, decoys touched: {', '.join(session['decoys'])}.\n"
+        f"Client fingerprints: {', '.join(session['fingerprints']) or 'unknown'}.\n\n"
+        f"Timeline (#event_id +seconds [decoy] kind: summary {{rule tags}}):\n{_timeline(events)}"
+    )
+
+
+def provider() -> Optional[str]:
+    """Which LLM writes the dossier. DOSSIER_PROVIDER=auto|claude|gemini|none (auto: Claude, else Gemini)."""
+    want = os.environ.get("DOSSIER_PROVIDER", "auto").lower()
+    has_claude = bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")) \
+        and os.environ.get("OTM_DISABLE_LLM") != "1"
+    import gemini
+    if want == "claude":
+        return "claude" if has_claude else None
+    if want == "gemini":
+        return "gemini" if gemini.available() else None
+    if want == "none":
         return None
-    if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
-        return None
+    return "claude" if has_claude else ("gemini" if gemini.available() else None)
+
+
+def llm_dossier(session: dict, events: list) -> Optional[tuple]:
+    """Returns (provider, dossier) or None when no provider is configured or the call fails."""
+    p = provider()
+    if p == "gemini":
+        import gemini
+        d = gemini.dossier(SYSTEM_PROMPT, _user_prompt(session, events), DOSSIER_SCHEMA)
+        return ("gemini", d) if d else None
+    if p == "claude":
+        d = _claude_dossier(session, events)
+        return ("claude", d) if d else None
+    return None
+
+
+def _claude_dossier(session: dict, events: list) -> Optional[dict]:
     try:
         import anthropic
         client = anthropic.Anthropic(timeout=90, max_retries=1)
-        user = (
-            f"Session {session['id']} from {session['src_ip']}, decoys touched: {', '.join(session['decoys'])}.\n"
-            f"Client fingerprints: {', '.join(session['fingerprints']) or 'unknown'}.\n\n"
-            f"Timeline (#event_id +seconds [decoy] kind: summary {{rule tags}}):\n{_timeline(events)}"
-        )
+        user = _user_prompt(session, events)
         resp = client.beta.messages.create(
-            model=os.environ.get("MIRAGE_MODEL", "claude-opus-5-5"),
+            model=os.environ.get("OTM_MODEL", "claude-opus-5-5"),
             max_tokens=16000,
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",

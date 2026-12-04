@@ -1,4 +1,4 @@
-"""Mirage engine: collector + event store + intent engine + response + dashboard API."""
+"""Off The Map engine: collector + event store + intent engine + response + dashboard API."""
 import asyncio
 import base64
 import json
@@ -13,22 +13,23 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import gemini
 import intent
 import response as resp
 from store import Store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-log = logging.getLogger("mirage.engine")
+log = logging.getLogger("otm.engine")
 
-DB_PATH = os.environ.get("MIRAGE_DB", "/data/mirage.db")
-INTERNAL_KEY = os.environ.get("MIRAGE_INTERNAL_KEY", "change-me")
-CANARY_DOMAIN = os.environ.get("MIRAGE_CANARY_DOMAIN", "cnry.mirage.lan")
-BEACON_BASE = os.environ.get("MIRAGE_BEACON_BASE", "http://localhost:8000")
-STATIC_DIR = os.environ.get("MIRAGE_STATIC", str(Path(__file__).parent / "static"))
+DB_PATH = os.environ.get("OTM_DB", "/data/otm.db")
+INTERNAL_KEY = os.environ.get("OTM_INTERNAL_KEY", "change-me")
+CANARY_DOMAIN = os.environ.get("OTM_CANARY_DOMAIN", "cnry.offthemap.lan")
+BEACON_BASE = os.environ.get("OTM_BEACON_BASE", "http://localhost:8000")
+STATIC_DIR = os.environ.get("OTM_STATIC", str(Path(__file__).parent / "static"))
 
 Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
 store = Store(DB_PATH)
-app = FastAPI(title="Mirage engine")
+app = FastAPI(title="Off The Map engine")
 
 # ------------------------------------------------------------------ live fan-out
 clients: set = set()
@@ -108,8 +109,8 @@ class IngestEvent(BaseModel):
 
 
 @app.post("/internal/event")
-async def ingest(ev: IngestEvent, x_mirage_key: Optional[str] = Header(None)):
-    check_key(x_mirage_key)
+async def ingest(ev: IngestEvent, x_otm_key: Optional[str] = Header(None)):
+    check_key(x_otm_key)
     if ev.kind in ("canary_dns", "canary_http"):
         out = await fire_canary(ev.payload.get("token", ""), ev.kind, ev.src_ip, ev.payload)
         return {"ok": out is not None}
@@ -130,8 +131,8 @@ class TokenReq(BaseModel):
 
 
 @app.post("/internal/token")
-async def mint_token(req: TokenReq, x_mirage_key: Optional[str] = Header(None)):
-    check_key(x_mirage_key)
+async def mint_token(req: TokenReq, x_otm_key: Optional[str] = Header(None)):
+    check_key(x_otm_key)
     sess = store.session_for(req.src_ip, time.time())
     cred_user = cred_pass = None
     if req.with_cred:
@@ -144,9 +145,29 @@ async def mint_token(req: TokenReq, x_mirage_key: Optional[str] = Header(None)):
     return {**tok, "hostname": f"{tok['token']}.{CANARY_DOMAIN}", "beacon_url": f"{BEACON_BASE}/t/{tok['token']}.gif"}
 
 
+class ImproviseReq(BaseModel):
+    cmd: str
+    user: str = "deploy"
+    cwd: str = "/home/deploy"
+
+
+@app.post("/internal/improvise")
+async def improvise(req: ImproviseReq, x_otm_key: Optional[str] = Header(None)):
+    """The SSH decoy asks here (it has no internet) when the attacker types a command it doesn't emulate."""
+    check_key(x_otm_key)
+    out = await asyncio.to_thread(gemini.improvise, req.cmd[:500], req.user, req.cwd)
+    return {"output": out, "source": "gemini" if out is not None else None}
+
+
+@app.get("/api/config")
+async def api_config():
+    return {"dossier_provider": intent.provider(), "gemini": gemini.available(),
+            "gemini_model": gemini.MODEL if gemini.available() else None, "gemini_stats": gemini.stats}
+
+
 @app.get("/internal/blocks")
-async def internal_blocks(x_mirage_key: Optional[str] = Header(None)):
-    check_key(x_mirage_key)
+async def internal_blocks(x_otm_key: Optional[str] = Header(None)):
+    check_key(x_otm_key)
     return [{"id": b["id"], "ip": b["ip"], "expires": b["expires"], "session_id": b["session_id"]}
             for b in store.list_blocks(active_only=True)]
 
@@ -156,8 +177,8 @@ class Ack(BaseModel):
 
 
 @app.post("/internal/blocks/{bid}/ack")
-async def block_ack(bid: int, ack: Ack, x_mirage_key: Optional[str] = Header(None)):
-    check_key(x_mirage_key)
+async def block_ack(bid: int, ack: Ack, x_otm_key: Optional[str] = Header(None)):
+    check_key(x_otm_key)
     b = store.get_block(bid)
     if not b or b["status"] == "enforced":
         return {"ok": True}
@@ -174,8 +195,8 @@ class Refused(BaseModel):
 
 
 @app.post("/internal/refused")
-async def refused(r: Refused, x_mirage_key: Optional[str] = Header(None)):
-    check_key(x_mirage_key)
+async def refused(r: Refused, x_otm_key: Optional[str] = Header(None)):
+    check_key(x_otm_key)
     blocks = [b for b in store.list_blocks(active_only=True) if b["ip"] == r.ip]
     if not blocks:
         return {"ok": False}
@@ -229,7 +250,7 @@ async def api_cast(sid: str):
     if not evs:
         raise HTTPException(404, "no terminal activity")
     t0 = evs[0]["ts"] - 0.5
-    lines = [json.dumps({"version": 2, "width": 120, "height": 32, "timestamp": int(t0), "title": f"Mirage {sid}"})]
+    lines = [json.dumps({"version": 2, "width": 120, "height": 32, "timestamp": int(t0), "title": f"Off The Map {sid}"})]
     for e in evs:
         p = e["payload"]
         t = e["ts"] - t0
@@ -304,11 +325,12 @@ _dossier_jobs: dict = {}
 async def _llm_job(sid: str):
     s = store.get_session(sid)
     evs = store.events(sid, limit=5000)
-    d = await asyncio.to_thread(intent.llm_dossier, s, evs)
-    if d:
+    res = await asyncio.to_thread(intent.llm_dossier, s, evs)
+    if res:
+        src, d = res
         d, dropped = intent.validate(d, evs)
         d["dropped_claims"] = dropped
-        store.save_dossier(sid, "claude", len(evs), d)
+        store.save_dossier(sid, src, len(evs), d)
         await broadcast({"type": "dossier", "session_id": sid, "dossier": store.get_dossier(sid)})
     else:
         await broadcast({"type": "dossier_llm_unavailable", "session_id": sid})
@@ -322,14 +344,13 @@ async def dossier_make(sid: str):
         raise HTTPException(404)
     evs = store.events(sid, limit=5000)
     cached = store.get_dossier(sid)
-    if cached and cached["source"] == "claude" and cached["event_count"] == len(evs):
+    if cached and cached["source"] in ("claude", "gemini") and cached["event_count"] == len(evs):
         return {**cached, "llm_pending": False}  # cached demo output: no second call
     d = intent.rule_dossier(s, evs)
     d, _ = intent.validate(d, evs)
     store.save_dossier(sid, "rules", len(evs), d)
     pending = False
-    if sid not in _dossier_jobs and os.environ.get("MIRAGE_DISABLE_LLM") != "1" and \
-            (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
+    if sid not in _dossier_jobs and intent.provider():
         _dossier_jobs[sid] = asyncio.create_task(_llm_job(sid))
         pending = True
     return {**store.get_dossier(sid), "llm_pending": pending}

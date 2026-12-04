@@ -5,9 +5,9 @@ import os
 
 import httpx
 
-ENGINE = os.environ.get("MIRAGE_ENGINE_URL", "http://engine:8000")
-KEY = os.environ.get("MIRAGE_INTERNAL_KEY", "change-me")
-log = logging.getLogger("mirage.client")
+ENGINE = os.environ.get("OTM_ENGINE_URL", "http://engine:8000")
+KEY = os.environ.get("OTM_INTERNAL_KEY", "change-me")
+log = logging.getLogger("otm.client")
 _client = None
 _tasks = set()
 
@@ -15,7 +15,7 @@ _tasks = set()
 def client() -> httpx.AsyncClient:
     global _client
     if _client is None:
-        _client = httpx.AsyncClient(base_url=ENGINE, headers={"X-Mirage-Key": KEY}, timeout=5)
+        _client = httpx.AsyncClient(base_url=ENGINE, headers={"X-OTM-Key": KEY}, timeout=5)
     return _client
 
 
@@ -44,6 +44,16 @@ async def mint_token(src_ip: str, kind: str, filename: str, with_cred=False) -> 
     if not r:  # engine down: still hand out a believable file
         import secrets
         tok = secrets.token_hex(5)
-        r = {"token": tok, "hostname": f"{tok}.cnry.mirage.lan", "beacon_url": f"http://localhost:8000/t/{tok}.gif",
+        r = {"token": tok, "hostname": f"{tok}.cnry.offthemap.lan", "beacon_url": f"http://localhost:8000/t/{tok}.gif",
              "cred_user": "svc_backup_" + tok[:4], "cred_pass": "Bk!" + tok}
     return r
+
+
+async def improvise(cmd: str, user: str, cwd: str):
+    """Ask the engine (which may ask Gemini) for realistic output of a command we don't emulate."""
+    try:
+        r = await client().post("/internal/improvise", json={"cmd": cmd, "user": user, "cwd": cwd}, timeout=10)
+        return r.json()
+    except Exception as exc:
+        log.warning("improvise unavailable: %s", exc)
+        return None

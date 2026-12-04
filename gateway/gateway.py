@@ -1,4 +1,4 @@
-"""Mirage gateway: the only container with published ports.
+"""Off The Map gateway: the only container with published ports.
 
 * Forwards the real app and the decoys, passing the attacker's true IP (X-Forwarded-For for HTTP,
   PROXY protocol v1 for SSH) so decoys can sit on an internal network with no route out.
@@ -16,10 +16,10 @@ import aiohttp
 from aiohttp import web
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-log = logging.getLogger("mirage.gateway")
+log = logging.getLogger("otm.gateway")
 
-ENGINE = os.environ.get("MIRAGE_ENGINE_URL", "http://engine:8000")
-KEY = os.environ.get("MIRAGE_INTERNAL_KEY", "change-me")
+ENGINE = os.environ.get("OTM_ENGINE_URL", "http://engine:8000")
+KEY = os.environ.get("OTM_INTERNAL_KEY", "change-me")
 ROUTES = os.environ.get("GATEWAY_ROUTES", "80=http:realapp:8000,8080=http:decoy-web:8080,2222=tcp:decoy-ssh:2222")
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers", "transfer-encoding", "upgrade", "host", "content-length"}
 
@@ -38,9 +38,9 @@ def nft(*args, check=True, json_out=False):
 
 def nft_init() -> bool:
     try:
-        nft("delete", "table", "inet", "mirage", check=False)
-        nft("add", "table", "inet", "mirage")
-        nft("add", "chain", "inet", "mirage", "input", "{ type filter hook input priority -10 ; policy accept ; }")
+        nft("delete", "table", "inet", "otm", check=False)
+        nft("add", "table", "inet", "otm")
+        nft("add", "chain", "inet", "otm", "input", "{ type filter hook input priority -10 ; policy accept ; }")
         return True
     except Exception as exc:
         log.warning("nftables unavailable (%s); falling back to proxy-level blocking", exc)
@@ -50,7 +50,7 @@ def nft_init() -> bool:
 def nft_rules() -> dict:
     """comment -> {handle, packets}"""
     out = {}
-    data = json.loads(nft("list", "chain", "inet", "mirage", "input", json_out=True))
+    data = json.loads(nft("list", "chain", "inet", "otm", "input", json_out=True))
     for item in data.get("nftables", []):
         rule = item.get("rule")
         if not rule:
@@ -65,7 +65,7 @@ def nft_rules() -> dict:
 
 async def engine(session, method, path, body=None):
     try:
-        async with session.request(method, ENGINE + path, json=body, headers={"X-Mirage-Key": KEY},
+        async with session.request(method, ENGINE + path, json=body, headers={"X-OTM-Key": KEY},
                                    timeout=aiohttp.ClientTimeout(total=3)) as r:
             return await r.json()
     except Exception as exc:
@@ -85,18 +85,18 @@ async def sync_blocks():
                     try:
                         have = nft_rules()
                         for ip, bid in want_map.items():
-                            c = f"mirage-{bid}"
+                            c = f"otm-{bid}"
                             if c not in have:
                                 fam = "ip6" if ":" in ip else "ip"
-                                nft("add", "rule", "inet", "mirage", "input", fam, "saddr", ip, "meta", "l4proto", "tcp",
+                                nft("add", "rule", "inet", "otm", "input", fam, "saddr", ip, "meta", "l4proto", "tcp",
                                     "counter", "reject", "with", "tcp", "reset", "comment", f'"{c}"')
                                 log.info("BLOCK %s (nftables rule %s)", ip, c)
                                 await engine(s, "POST", f"/internal/blocks/{bid}/ack", {"method": "nftables"})
                         for c, r in have.items():
-                            bid = c.replace("mirage-", "")
+                            bid = c.replace("otm-", "")
                             ip = next((i for i, b in want_map.items() if str(b) == bid), None)
                             if ip is None:
-                                nft("delete", "rule", "inet", "mirage", "input", "handle", str(r["handle"]))
+                                nft("delete", "rule", "inet", "otm", "input", "handle", str(r["handle"]))
                                 log.info("UNBLOCK rule %s", c)
                             elif r["packets"] and r["packets"] != last_reported.get(ip):
                                 last_reported[ip] = r["packets"]

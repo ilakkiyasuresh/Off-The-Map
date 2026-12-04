@@ -72,7 +72,7 @@ export interface DossierTech { id: string; name: string; why: string; evidence_e
 
 export interface Dossier {
   session_id: string;
-  source: "rules" | "claude";
+  source: "rules" | "claude" | "gemini";
   created: number;
   event_count: number;
   llm_pending?: boolean;

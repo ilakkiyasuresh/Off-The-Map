@@ -17,18 +17,19 @@ import time
 import asyncssh
 
 import bait
-from client import emit, emit_wait, mint_token
+from client import emit, emit_wait, improvise, mint_token
 from fakefs import HOSTNAME, FakeFS
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logging.getLogger("asyncssh").setLevel(logging.WARNING)
-log = logging.getLogger("mirage.ssh")
+log = logging.getLogger("otm.ssh")
 
 DECOY = "ssh"
 PORT = int(os.environ.get("SSH_PORT", 2222))
-TRUST_PROXY = os.environ.get("MIRAGE_PROXY_PROTOCOL", "1") == "1"
+TRUST_PROXY = os.environ.get("OTM_PROXY_PROTOCOL", "1") == "1"
 VALID = {"deploy": {"D3ploy!2024"}, "root": {"root", "toor", "123456"}, "admin": {"admin"}}
 CONN_META: dict = {}
+KNOWN_SPECIAL = {"python", "python3", "perl", "php", "ruby", "node", "gcc", "cc", "make", "vi", "vim", "nano", "emacs", "top", "htop"}
 SEARCH_VERBS = {"grep", "egrep", "fgrep", "find", "locate", "rg", "ag", "ls", "history", "aws", "s3cmd", "env", "printenv", "cat"}
 
 
@@ -78,6 +79,24 @@ class Shell:
         self.env = {"HOME": self.home, "USER": user, "SHELL": "/bin/bash", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                     "LANG": "C.UTF-8", "PWD": self.cwd, "HOSTNAME": HOSTNAME}
         self.started = time.time()
+        self.improv = {}  # command -> output improvised by Gemini (via the engine)
+
+    def unknown_parts(self, line: str) -> list:
+        """Simple commands in this line that the emulator has no handler for."""
+        out = []
+        for seg in re.split(r"\s*(?:;|&&|\|\||\|)\s*", line.strip()):
+            seg = re.sub(r"\s*>>?\s*\S+\s*$", "", seg).strip()
+            try:
+                argv = shlex.split(seg)
+            except ValueError:
+                continue
+            if not argv or argv[0].startswith(("./", "/")) or "=" in argv[0]:
+                continue
+            name = argv[0]
+            if name in KNOWN_SPECIAL or hasattr(self, "c_" + name.replace("-", "_").replace(".", "_")):
+                continue
+            out.append(seg)
+        return out
 
     # ------------------------------------------------------------------ helpers
     def prompt(self):
@@ -133,6 +152,8 @@ class Shell:
                 out = fn(args, stdin)
             except Exception:  # an emulator bug must never show a Python traceback
                 out = f"{name}: unexpected error\n"
+        elif cmd.strip() in self.improv:  # written by Gemini for a command we don't emulate
+            out = self.improv[cmd.strip()]
         else:
             out = f"-bash: {name}: command not found\n" if not name.startswith(("./", "/")) else f"bash: {name}: Permission denied\n"
         if redirect:
@@ -602,6 +623,14 @@ async def handle_process(process: asyncssh.SSHServerProcess):
 
     async def run(cmd: str):
         sh.history.append(cmd)
+        improvised = []
+        for part in sh.unknown_parts(cmd)[:3]:
+            if part not in sh.improv:
+                r = await improvise(part, user, sh.cwd)
+                if r and r.get("output") is not None:
+                    sh.improv[part] = r["output"]
+            if part in sh.improv:
+                improvised.append(part)
         out = sh.run_line(cmd)
         if out in ("SUDO_PROMPT", "SU_PROMPT"):
             prompt = f"[sudo] password for {user}: " if out == "SUDO_PROMPT" else "Password: "
@@ -618,7 +647,8 @@ async def handle_process(process: asyncssh.SSHServerProcess):
                                              "method": "sudo" if "sudo" in prompt else "su"}, sh.fp)
         shown = "" if out == "EXIT" else out
         await emit_wait(DECOY, sh.ip, "command", {"cmd": cmd, "output": shown[:4000], "cwd": sh.cwd, "user": user,
-                                       "prompt": sh.prompt(), "t": round(time.time() - sh.started, 2)}, sh.fp)
+                                       "prompt": sh.prompt(), "t": round(time.time() - sh.started, 2),
+                                             **({"improvised_by": "gemini", "improvised": improvised} if improvised else {})}, sh.fp)
         await sh.maybe_plant(cmd)
         return out
 

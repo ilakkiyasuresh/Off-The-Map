@@ -1,4 +1,6 @@
-# Mirage: Living Hacker Trap. One command:  docker compose up --build
+name: off-the-map
+
+# Off The Map: Living Hacker Trap. One command:  docker compose up --build
 #
 #   host :8080  -> gateway -> decoy-web   (Acme Ops Console + DB browser)        [lure]
 #   host :2222  -> gateway -> decoy-ssh   (emulated shell, fake filesystem)        [lure]
@@ -21,21 +23,24 @@ x-hardened: &hardened
   restart: unless-stopped
 
 x-common-env: &common-env
-  MIRAGE_ENGINE_URL: http://engine:8000
-  MIRAGE_INTERNAL_KEY: ${MIRAGE_INTERNAL_KEY:-mirage-dev-key-change-me}
+  OTM_ENGINE_URL: http://engine:8000
+  OTM_INTERNAL_KEY: ${OTM_INTERNAL_KEY:-otm-dev-key-change-me}
 
 services:
   engine:
     build: { context: ., dockerfile: engine/Dockerfile }
     environment:
       <<: *common-env
-      MIRAGE_DB: /data/mirage.db
+      OTM_DB: /data/otm.db
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      MIRAGE_ALLOWLIST: ${MIRAGE_ALLOWLIST:-}
-      MIRAGE_PROTECTED: ${MIRAGE_PROTECTED:-}
-      MIRAGE_BEACON_BASE: ${MIRAGE_BEACON_BASE:-http://localhost:8000}
-      MIRAGE_CANARY_DOMAIN: ${MIRAGE_CANARY_DOMAIN:-cnry.mirage.lan}
-    volumes: [mirage-data:/data]
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.6-flash}
+      DOSSIER_PROVIDER: ${DOSSIER_PROVIDER:-auto}
+      OTM_ALLOWLIST: ${OTM_ALLOWLIST:-}
+      OTM_PROTECTED: ${OTM_PROTECTED:-}
+      OTM_BEACON_BASE: ${OTM_BEACON_BASE:-http://localhost:8000}
+      OTM_CANARY_DOMAIN: ${OTM_CANARY_DOMAIN:-cnry.offthemap.lan}
+    volumes: [otm-data:/data]
     ports: ["8000:8000"]
     networks: [trap, mgmt]
     restart: unless-stopped
@@ -57,7 +62,7 @@ services:
     command: ["python", "-u", "ssh.py"]
     environment:
       <<: *common-env
-      MIRAGE_PROXY_PROTOCOL: "1"
+      OTM_PROXY_PROTOCOL: "1"
       PYTHONWARNINGS: ignore
     networks: [trap]
     depends_on: { engine: { condition: service_healthy } }
@@ -68,7 +73,7 @@ services:
     environment:
       <<: *common-env
       DNS_PORT: "5353"
-      MIRAGE_CANARY_DOMAIN: ${MIRAGE_CANARY_DOMAIN:-cnry.mirage.lan}
+      OTM_CANARY_DOMAIN: ${OTM_CANARY_DOMAIN:-cnry.offthemap.lan}
     ports: ["5353:5353/udp", "5353:5353/tcp"]
     networks: [mgmt]
     depends_on: { engine: { condition: service_healthy } }
@@ -101,7 +106,7 @@ services:
       DNS_HOST: canary-dns
       DNS_PORT: "5353"
       ENGINE: http://engine:8000
-      CANARY_DOMAIN: ${MIRAGE_CANARY_DOMAIN:-cnry.mirage.lan}
+      CANARY_DOMAIN: ${OTM_CANARY_DOMAIN:-cnry.offthemap.lan}
     volumes: ["./loot:/demo/loot"]
     networks: [edge, mgmt]
 
@@ -112,4 +117,4 @@ networks:
   mgmt: {}                    # dashboard, canary DNS, engine egress for the optional LLM call
 
 volumes:
-  mirage-data: {}
+  otm-data: {}

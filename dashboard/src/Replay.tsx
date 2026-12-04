@@ -9,13 +9,14 @@ const col = (c: string, s: string) => `${ESC}${c}m${s}${ESC}0m`;
 const nl = (s: string) => s.replace(/\r?\n/g, "\r\n");
 
 /** Turn one event into terminal text. Shell commands look exactly like the attacker saw them;
- *  web requests and Mirage's own actions are shown as dim / coloured annotations. */
+ *  web requests and Off The Map's own actions are shown as dim / coloured annotations. */
 function render(e: MEvent): string {
   const p = e.payload;
   switch (e.kind) {
     case "command": {
       const out = p.output ? nl(p.output) : "";
-      return col("1;32", p.prompt ?? "$ ") + p.cmd + "\r\n" + out;
+      const note = p.improvised_by ? col("2;36", `  ↳ output for ${p.improvised.join(", ")} improvised live by Gemini`) + "\r\n" : "";
+      return col("1;32", p.prompt ?? "$ ") + p.cmd + "\r\n" + out + note;
     }
     case "ssh_connect":
       return col("2", `── SSH connection from ${e.src_ip} (${p.client_version}) ──`) + "\r\n";
@@ -34,7 +35,7 @@ function render(e: MEvent): string {
     case "download":
       return col("1;33", `[web] ⤓ downloaded ${p.filename}  (canary ${p.token})`) + "\r\n";
     case "breadcrumb_planted":
-      return col("1;35", `✱ MIRAGE planted ${p.path} — attacker is hunting ${p.theme}`) + "\r\n";
+      return col("1;35", `✱ OFF THE MAP planted ${p.path} — attacker is hunting ${p.theme}`) + "\r\n";
     case "canary_dns":
     case "canary_http":
     case "canary_cred":
@@ -124,6 +125,7 @@ export const Replay = forwardRef<ReplayHandle, Props>(function Replay({ events, 
           await new Promise((r) => setTimeout(r, 35 / speed));
         }
         t.write("\r\n" + (e.payload.output ? nl(e.payload.output) : ""));
+        if (e.payload.improvised_by) t.write(col("2;36", `  ↳ output improvised live by Gemini`) + "\r\n");
       } else {
         t.write(render(e));
       }

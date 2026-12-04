@@ -16,7 +16,7 @@ def open_bait(path: str, dns: str = None):
     dns = dns or f"{os.environ.get('DNS_HOST', '127.0.0.1')}:{os.environ.get('DNS_PORT', '5353')}"
     host, port = dns.rsplit(":", 1)
     text = open(path, encoding="utf-8", errors="replace").read()
-    domain = os.environ.get("CANARY_DOMAIN", "cnry.mirage.lan")
+    domain = os.environ.get("CANARY_DOMAIN", "cnry.offthemap.lan")
     names = sorted(set(re.findall(r"[a-f0-9]{10}\." + re.escape(domain), text)))
     if not names:
         print("  no canary hostname found in", path)

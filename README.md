@@ -1,6 +1,6 @@
-# Mirage · Living Hacker Trap
+# Off The Map · Living Hacker Trap
 
-An active deception honeynet. Mirage exposes believable decoys (an admin console, a database browser
+An active deception honeynet. Off The Map exposes believable decoys (an admin console, a database browser
 and an SSH box), keeps the intruder sealed inside them, records every move, grows the bait they are
 hunting for, follows stolen files out of the building, and hands the defender a cited ATT&CK dossier
 plus a one-click block rule that really blocks.
@@ -10,7 +10,7 @@ plus a one-click block rule that really blocks.
 ## Run it
 
 ```bash
-cp .env.example .env              # optional: add ANTHROPIC_API_KEY for the Claude-written dossier
+cp .env.example .env              # add GEMINI_API_KEY (and optionally ANTHROPIC_API_KEY)
 docker compose up --build         # one command, ~1-2 min the first time
 ```
 
@@ -37,7 +37,7 @@ traffic comes from a real, distinct IP that the block rule can target. It:
 1. probes the console (`/robots.txt`, `/.env`, `/admin`, `/backup`, ...) and checks the real app works,
 2. brute-forces the login, then gets in with `admin' OR 1=1--`,
 3. browses the DB, reads the leaked SSH password in *Deployment settings*, exports `customers_backup.sql`,
-4. SSHes in, runs discovery, `grep -ri aws .` (and Mirage plants `~/.aws/credentials` for the next `ls`),
+4. SSHes in, runs discovery, `grep -ri aws .` (and Off The Map plants `~/.aws/credentials` for the next `ls`),
    tries `sudo`, `wget`, `history -c`,
 5. "opens" the stolen dump elsewhere (does the DNS lookup a MySQL import would do), so the bait phones home,
 6. keeps curling the real app until the defender clicks **Block**: then it gets `CONNECTION REFUSED`.
@@ -61,9 +61,9 @@ dashboard "Block" ─► engine block rule (+ safety checks) ─► gateway poll
 
 | Folder | What |
 |---|---|
-| `engine/` | FastAPI collector, `store.py` SQLite event store, `intent.py` rule tagger + dossier (Claude optional), `response.py` block rules + safety checks, WebSocket fan-out, serves the dashboard |
+| `engine/` | FastAPI collector, `gemini.py` Gemini shell improviser + dossier, `store.py` SQLite event store, `intent.py` rule tagger + dossier (Claude optional), `response.py` block rules + safety checks, WebSocket fan-out, serves the dashboard |
 | `decoys/` | `web.py` Acme Ops Console + DB browser, `ssh.py` asyncssh server with an emulated shell over `fakefs.py`, `bait.py` fake data, bait files and breadcrumbs |
-| `canary-dns/` | dnslib server: `<token>.cnry.mirage.lan` lookups = a bait file was opened |
+| `canary-dns/` | dnslib server: `<token>.cnry.offthemap.lan` lookups = a bait file was opened |
 | `gateway/` | aiohttp reverse proxy + TCP proxy, nftables block enforcement and refused-packet counters |
 | `realapp/` | the protected app, so the block is visible |
 | `dashboard/` | React + Vite + TypeScript, xterm.js replay |
@@ -87,9 +87,17 @@ dashboard "Block" ─► engine block rule (+ safety checks) ─► gateway poll
   reused at any login). Opening it anywhere fires an alert linked to the session that stole it.
 - **Living trap.** When the attacker searches for cloud keys, DB passwords, VPN or payroll, the shell plants
   a matching file with fresh tokens for their next `ls`.
+- **Gemini makes the shell bottomless.** An emulator always runs out of commands, and a wall of
+  `command not found` gives the trap away. When the attacker types something the shell doesn't emulate
+  (`lsblk`, `dpkg -l | grep mysql`, `journalctl -u nginx` ...), the decoy asks the engine and the engine asks
+  Google Gemini for the exact output an Ubuntu 22.04 box with this host's facts would print. The output is
+  only text: nothing is executed, the decoy itself still has no internet, replies are cached per command, any
+  reply that mentions honeypots/AI is discarded, and with no key it falls back to `command not found`. The
+  replay marks those lines "improvised live by Gemini". Model: `GEMINI_MODEL` (default `gemini-3.6-flash`,
+  falls back to `gemini-2.5-flash` if that id is not available on the key).
 - **Intent + ATT&CK.** A cheap-first rule table tags every event instantly and offline (~25 techniques).
-  *Generate dossier* builds objective / skill / next likely move. With `ANTHROPIC_API_KEY` set, Claude
-  (`claude-opus-5-5`, strict JSON schema) enriches it, and a validator drops any technique whose cited event
+  *Generate dossier* builds objective / skill / next likely move. With a key set, Claude (`claude-opus-5-5`)
+  or Gemini enriches it through the same strict JSON schema (`DOSSIER_PROVIDER=auto|claude|gemini`), and a validator drops any technique whose cited event
   ids do not exist in the session. Each evidence link jumps the replay to that event. The LLM is never on the
   hot path; the dossier is cached per session.
 - **One-click block.** The rule comes with safety checks (allowlist, protected ranges, loopback, NAT/bridge
@@ -103,7 +111,7 @@ dashboard "Block" ─► engine block rule (+ safety checks) ─► gateway poll
   blocked IPs in the proxy and says so (`enforced by gateway-proxy`).
 - If you attack through `localhost`, Docker's userland proxy makes every request come from the bridge
   address (e.g. `172.x.0.1`). The safety check warns about that. Use the attacker container or a second laptop.
-- Set `MIRAGE_ALLOWLIST` to your own laptop/VPN ranges before the demo.
+- Set `OTM_ALLOWLIST` to your own laptop/VPN ranges before the demo.
 - Canary tokens only receive a DNS lookup or HTTP ping. Nothing ever runs on the attacker's machine.
 
 ## Dev loop
