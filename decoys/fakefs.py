@@ -35,6 +35,7 @@ NOTES = """ops notes (deploy)
 - prod db creds are in vault now, NOT here (ask Priya)
 - old payroll export still on the finance share, need to delete
 - TODO: rotate the deploy password after the audit
+- payroll break-glass admin (prod, https://payroll.acmecorp.io): svc_payroll_admin / Payr0ll!Adm1n
 """
 
 BACKUP_SH = """#!/bin/bash

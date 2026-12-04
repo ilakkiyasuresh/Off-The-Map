@@ -42,7 +42,7 @@ services:
       OTM_CANARY_DOMAIN: ${OTM_CANARY_DOMAIN:-cnry.offthemap.lan}
     volumes: [otm-data:/data]
     ports: ["8000:8000"]
-    networks: [trap, mgmt]
+    networks: [trap, mgmt, backend]
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
@@ -81,7 +81,10 @@ services:
   realapp:
     build: ./realapp
     <<: *hardened
-    networks: [backend]
+    environment:
+      <<: *common-env
+      OTM_HONEYTOKEN_USER: ${OTM_HONEYTOKEN_USER:-svc_payroll_admin}
+    networks: [backend]     # also reaches the engine here, to report the honeytoken admin
 
   gateway:
     build: ./gateway

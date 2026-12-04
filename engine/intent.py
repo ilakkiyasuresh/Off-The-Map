@@ -143,6 +143,9 @@ def tag(kind: str, decoy: str, p: dict) -> tuple:
         summary = f"Bait {p.get('filename')} phoned home via {via} from {p.get('opener_ip')}"
         if p.get("seconds_after_download") is not None:
             summary += f", {int(p['seconds_after_download'])} s after download"
+    elif kind == "honeytoken_used":
+        tids, sev = ["T1078"], "critical"
+        summary = f"Attacker used a planted admin account in the real app ({p.get('username')!r})"
     elif kind == "block_applied":
         sev = "info"
         summary = f"Block rule applied for {p.get('ip')} (TTL {p.get('ttl_h')} h)"

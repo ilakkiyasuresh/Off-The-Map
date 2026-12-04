@@ -146,6 +146,17 @@ def phase_ssh(creds):
     c.close()
 
 
+def phase_payroll():
+    say("\n[4b] Try the payroll admin from notes.txt on the real app", "b")
+    try:
+        r = requests.post(APP + "/login", data={"username": "svc_payroll_admin", "password": "Payr0ll!Adm1n"},
+                          allow_redirects=False, timeout=5)
+        say(f"  svc_payroll_admin -> HTTP {r.status_code} (it never works: it's a honeytoken)", "y")
+    except requests.exceptions.RequestException as e:
+        say(f"  payroll login failed: {type(e).__name__}", "r")
+    pause(0.8)
+
+
 def phase_open_bait():
     say("\n[5] Later, the stolen dump is opened on another machine (import replays its replication host)", "b")
     from open_bait import open_bait
@@ -192,6 +203,7 @@ if __name__ == "__main__":
     phase_login(s)
     creds = phase_loot(s)
     phase_ssh(creds)
+    phase_payroll()
     if not args.skip_bait:
         phase_open_bait()
     phase_wait_block(args.auto_block)
