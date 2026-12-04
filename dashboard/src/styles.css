@@ -226,3 +226,8 @@ pre { background: #05080f; border: 1px solid var(--line); border-radius: 8px; pa
   .story li:nth-child(4)::before { display: none; }
   .facts { grid-template-columns: 1fr; }
 }
+
+/* allowlisted sessions: logged, never blockable */
+.badge.allow { background: color-mix(in srgb, #0ea5e9 16%, transparent); color: #38bdf8; border: 1px solid color-mix(in srgb, #0ea5e9 40%, transparent); margin-right: 6px; }
+.allow-info { border: 1px solid color-mix(in srgb, #0ea5e9 40%, transparent); background: color-mix(in srgb, #0ea5e9 8%, transparent); border-radius: 10px; padding: 12px 14px; }
+.allow-info .blocked-title { color: #38bdf8; }

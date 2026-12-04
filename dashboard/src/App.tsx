@@ -218,6 +218,7 @@ export default function App() {
                 <li key={s.id} className={`${s.id === selected ? "sel" : ""} sev-${s.status === "blocked" ? "blocked" : s.max_severity}`} onClick={() => setSelected(s.id)}>
                   <div className="row1">
                     <span className="ip mono">{s.src_ip}</span>
+                    {s.allowlisted && <span className="badge allow" title={`allowlisted: ${s.allowlisted}`}>Allowlisted</span>}
                     {s.status === "blocked" ? <span className="badge blocked">Blocked</span> : <span className={`badge sev-${s.max_severity}`}>{s.max_severity}</span>}
                   </div>
                   <div className="meta">
@@ -364,7 +365,13 @@ export default function App() {
           <div className={`panel blockpanel ${block ? "is-blocked" : ""}`}>
             <div className="panel-head"><div><h2>Response</h2><div className="panel-sub">Lock this attacker out of the real network</div></div></div>
             {!selected && <Empty>Select an intruder to respond.</Empty>}
-            {selected && !block && (
+            {selected && !block && session?.allowlisted && (
+              <div className="allow-info">
+                <div className="blocked-title">Allowlisted address</div>
+                <p className="muted small">{session.src_ip} matches the allowlist (<span className="mono">{session.allowlisted}</span>). Everything it does is still logged, but Off The Map will never offer to block it. Change <span className="mono">ALLOWLIST_CIDRS</span> to alter this.</p>
+              </div>
+            )}
+            {selected && !block && !session?.allowlisted && (
               <>
                 {!preview && (
                   <>

@@ -37,6 +37,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.6-flash}
       DOSSIER_PROVIDER: ${DOSSIER_PROVIDER:-auto}
+      ALLOWLIST_CIDRS: ${ALLOWLIST_CIDRS:-docker-bridge}
       OTM_ALLOWLIST: ${OTM_ALLOWLIST:-}
       OTM_PROTECTED: ${OTM_PROTECTED:-}
       OTM_BEACON_BASE: ${OTM_BEACON_BASE:-http://localhost:8000}

@@ -113,7 +113,10 @@ async def record(decoy: str, src_ip: str, kind: str, payload: dict, fingerprint:
                  session_id: Optional[str] = None, ts: Optional[float] = None) -> dict:
     ts = ts or time.time()
     if session_id is None:
-        session_id = store.session_for(src_ip, ts)["id"]
+        sess = store.session_for(src_ip, ts)
+        session_id = sess["id"]
+        if sess.get("allowlisted") is None:  # first event of the session: logged as usual, flagged, never blockable
+            store.update_session(session_id, allowlisted=resp.allowlisted(src_ip) or "")
     sev, summary, techs = intent.tag(kind, decoy, payload)
     ev = store.add_event(ts=ts, session_id=session_id, src_ip=src_ip, decoy=decoy, kind=kind, severity=sev,
                          summary=summary, payload=payload, techniques=techs, fingerprint=fingerprint)

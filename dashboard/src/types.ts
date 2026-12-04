@@ -29,6 +29,9 @@ export interface Session {
   status: "active" | "blocked";
   blocked_at: number | null;
   refused_attempts: number;
+  allowlisted?: string | null;
+  returning_of?: string | null;
+  returning_ip?: string | null;
 }
 
 export interface Token {

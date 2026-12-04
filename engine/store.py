@@ -92,7 +92,7 @@ class Store:
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.executescript(SCHEMA)
         cols = {r[1] for r in self.db.execute("PRAGMA table_info(sessions)")}
-        for col in ("returning_of", "returning_ip"):  # added after the MVP: migrate older databases in place
+        for col in ("returning_of", "returning_ip", "allowlisted"):  # added after the MVP: migrate older databases in place
             if col not in cols:
                 self.db.execute(f"ALTER TABLE sessions ADD COLUMN {col} TEXT")
         tcols = {r[1] for r in self.db.execute("PRAGMA table_info(tokens)")}

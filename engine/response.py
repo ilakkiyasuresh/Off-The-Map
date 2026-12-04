@@ -18,6 +18,25 @@ def _cidrs(env: str) -> list:
     return out
 
 
+def _is_bridge(addr) -> bool:
+    """Docker host bridge (x.x.x.1 on a private IPv4 net): traffic published on localhost arrives from it."""
+    return addr.version == 4 and addr.is_private and str(addr).endswith(".1")
+
+
+def allowlisted(ip: str):
+    """Return what matched (a CIDR or 'docker-bridge'), or None. ALLOWLIST_CIDRS is a comma list of CIDRs and
+    the keyword 'docker-bridge' (the default); the older OTM_ALLOWLIST is still honoured."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return None
+    raw = os.environ.get("ALLOWLIST_CIDRS", "docker-bridge")
+    if "docker-bridge" in [p.strip() for p in raw.split(",")] and _is_bridge(addr):
+        return "docker-bridge"
+    hit = next((str(n) for n in _cidrs("ALLOWLIST_CIDRS") + _cidrs("OTM_ALLOWLIST") if addr in n), None)
+    return hit
+
+
 def safety_checks(ip: str) -> list:
     """Each check: {name, ok, detail, hard}. A failed hard check refuses the block."""
     checks = []
@@ -31,10 +50,11 @@ def safety_checks(ip: str) -> list:
     checks.append({"name": "Not loopback / unspecified / multicast", "ok": not bad, "hard": True,
                    "detail": "would break the host itself" if bad else "routable host address"})
 
-    allow = _cidrs("OTM_ALLOWLIST")
-    hit = next((str(n) for n in allow if addr in n), None)
+    allow = _cidrs("ALLOWLIST_CIDRS") + _cidrs("OTM_ALLOWLIST")
+    hit = allowlisted(ip)
     checks.append({"name": "Not in admin allowlist", "ok": hit is None, "hard": True,
-                   "detail": f"matches allowlisted {hit}" if hit else f"{len(allow)} allowlisted range(s) checked"})
+                   "detail": f"matches allowlisted {hit}: logged only, never blocked" if hit
+                   else f"{len(allow)} allowlisted range(s) checked"})
 
     protected = _cidrs("OTM_PROTECTED")
     hit = next((str(n) for n in protected if addr in n), None)
@@ -43,7 +63,7 @@ def safety_checks(ip: str) -> list:
 
     # Docker host bridge (x.x.x.1) means the attack came through localhost port publishing:
     # blocking it would block everything arriving via localhost. Warn, don't refuse.
-    bridge = addr.version == 4 and addr.is_private and str(addr).endswith(".1")
+    bridge = _is_bridge(addr)
     checks.append({"name": "Not a shared NAT / bridge address", "ok": not bridge, "hard": False,
                    "detail": "looks like a Docker/NAT gateway: blocks every client behind it" if bridge else "single client address"})
 
