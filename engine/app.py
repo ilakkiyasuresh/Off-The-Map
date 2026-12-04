@@ -4,6 +4,8 @@ import base64
 import json
 import logging
 import os
+import re
+import secrets
 import time
 from pathlib import Path
 from typing import Optional
@@ -177,10 +179,17 @@ async def mint_token(req: TokenReq, x_otm_key: Optional[str] = Header(None)):
         import secrets
         cred_user = "svc_backup_" + secrets.token_hex(2)
         cred_pass = "Bk!" + secrets.token_urlsafe(9)
+    aws_key = aws_secret = None
+    if req.with_cred:  # every credential-bearing bait also carries AWS keys that alert when used
+        import secrets
+        import string
+        aws_key = "AKIA" + "".join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(16))
+        aws_secret = "".join(secrets.choice(string.ascii_letters + string.digits + "/+") for _ in range(40))
     tok = store.add_token(kind=req.kind, filename=req.filename, session_id=sess["id"], src_ip=req.src_ip,
-                          cred_user=cred_user, cred_pass=cred_pass)
+                          cred_user=cred_user, cred_pass=cred_pass, aws_key_id=aws_key, aws_secret=aws_secret)
     await broadcast({"type": "token", "token": tok})
-    return {**tok, "hostname": f"{tok['token']}.{CANARY_DOMAIN}", "beacon_url": f"{BEACON_BASE}/t/{tok['token']}.gif"}
+    return {**tok, "hostname": f"{tok['token']}.{CANARY_DOMAIN}", "beacon_url": f"{BEACON_BASE}/t/{tok['token']}.gif",
+            "aws_endpoint": f"{BEACON_BASE}/aws"}
 
 
 class ImproviseReq(BaseModel):
@@ -257,6 +266,36 @@ async def beacon(token: str, request: Request):
     ip = request.headers.get("x-forwarded-for", request.client.host).split(",")[0].strip()
     await fire_canary(token, "canary_http", ip, {"user_agent": request.headers.get("user-agent", "")})
     return Response(GIF, media_type="image/gif", headers={"Cache-Control": "no-store"})
+
+
+# ------------------------------------------------------------------ fake AWS endpoint (public)
+AWS_KEY_RX = re.compile(r"(AKIA[A-Z0-9]{16})")
+
+
+@app.api_route("/aws/{path:path}", methods=["GET", "POST", "PUT", "HEAD", "DELETE"])
+@app.api_route("/aws", methods=["GET", "POST", "PUT", "HEAD", "DELETE"])
+async def fake_aws(request: Request, path: str = ""):
+    """Bait credentials point their endpoint_url here. Any call signed with a planted key is an alert."""
+    auth = request.headers.get("authorization", "") + " " + request.query_params.get("X-Amz-Credential", "")
+    m = AWS_KEY_RX.search(auth)
+    body = (await request.body())[:2000].decode(errors="replace")
+    target = request.headers.get("x-amz-target", "")
+    action = (target.split(".")[-1] if target else "") or request.query_params.get("Action", "") or \
+        (re.search(r"Action=(\w+)", body).group(1) if re.search(r"Action=(\w+)", body) else "")
+    svc = re.search(r"Credential=[^/]+/\d+/([\w-]+)/([\w-]+)/", auth)
+    service = svc.group(2) if svc else ("s3" if not action else "")
+    if not action:
+        action = f"{request.method} /{path}" if service == "s3" else request.method
+    ip = request.headers.get("x-forwarded-for", request.client.host).split(",")[0].strip()
+    tok = store.token_by_aws_key(m.group(1)) if m else None
+    if tok:
+        await fire_canary(tok["token"], "canary_aws", ip, {"aws_key_id": m.group(1), "service": service, "action": action,
+                                                           "region": svc.group(1) if svc else "",
+                                                           "user_agent": request.headers.get("user-agent", "")})
+    rid = secrets.token_hex(8).upper()
+    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>AccessDenied</Code><Message>Access Denied</Message>'
+           f"<RequestId>{rid}</RequestId><HostId>{secrets.token_urlsafe(48)}</HostId></Error>")
+    return Response(xml, status_code=403, media_type="application/xml", headers={"x-amz-request-id": rid, "Server": "AmazonS3"})
 
 
 # ------------------------------------------------------------------ dashboard API

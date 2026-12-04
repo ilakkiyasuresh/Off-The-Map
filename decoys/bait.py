@@ -110,14 +110,21 @@ def sql_dump(table: str, tok: dict) -> str:
     return "\n".join(out)
 
 
+def aws_pair(tok: dict):
+    """The token's own (alerting) AWS key when the engine minted one, else a throwaway."""
+    if tok.get("aws_key_id"):
+        return tok["aws_key_id"], tok["aws_secret"]
+    return fake_aws_key()
+
+
 def env_file(tok: dict) -> str:
-    ak, sk = fake_aws_key()
+    ak, sk = aws_pair(tok)
     return (
         "APP_ENV=production\nAPP_DEBUG=false\nAPP_URL=https://ops.acmecorp.io\n\n"
         "DB_HOST=ops-db-01.corp.lan\nDB_PORT=3306\nDB_DATABASE=acme_prod\n"
         f"DB_USERNAME={tok.get('cred_user')}\nDB_PASSWORD={tok.get('cred_pass')}\n\n"
         f"AWS_ACCESS_KEY_ID={ak}\nAWS_SECRET_ACCESS_KEY={sk}\nAWS_DEFAULT_REGION=ap-south-1\n"
-        f"AWS_BUCKET=acme-prod-backups\nAWS_ENDPOINT={tok['hostname']}\n\n"
+        f"AWS_BUCKET=acme-prod-backups\nAWS_ENDPOINT_URL={tok.get('aws_endpoint') or 'https://' + tok['hostname']}\n\n"
         "SSH_DEPLOY_HOST=ops-db-01.corp.lan\nSSH_DEPLOY_PORT=2222\nSSH_DEPLOY_USER=deploy\n"
     )
 
@@ -133,10 +140,12 @@ BREADCRUMBS = {
 
 def breadcrumb_content(theme: str, tok: dict) -> str:
     if theme == "cloud keys":
-        ak, sk = fake_aws_key()
-        return (f"[default]\naws_access_key_id = {ak}\naws_secret_access_key = {sk}\nregion = ap-south-1\n\n"
+        ak, sk = aws_pair(tok)
+        endpoint = tok.get("aws_endpoint") or f"https://{tok['hostname']}"
+        return (f"[default]\naws_access_key_id = {ak}\naws_secret_access_key = {sk}\nregion = ap-south-1\n"
+                f"endpoint_url = {endpoint}\n\n"
                 f"[prod-backup]\naws_access_key_id = {ak[:-4]}PROD\naws_secret_access_key = {sk[::-1]}\n"
-                f"endpoint_url = https://{tok['hostname']}\n")
+                f"region = ap-south-1\nendpoint_url = {endpoint}\n")
     if theme == "database passwords":
         return (f"# rotated 2024-10-02 -- do not commit\nprod  mysql  {tok.get('cred_user')}  {tok.get('cred_pass')}\n"
                 f"stage mysql  app_stage  St4ge#2024\nbackup host: {tok['hostname']}\n")

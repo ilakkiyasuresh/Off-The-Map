@@ -18,6 +18,7 @@ TECHNIQUES = {
     "T1595.003": ("Active Scanning: Wordlist Scanning", "Reconnaissance"),
     "T1190": ("Exploit Public-Facing Application", "Initial Access"),
     "T1078": ("Valid Accounts", "Initial Access"),
+    "T1078.004": ("Valid Accounts: Cloud Accounts", "Initial Access"),
     "T1110.001": ("Brute Force: Password Guessing", "Credential Access"),
     "T1552.001": ("Unsecured Credentials: Credentials In Files", "Credential Access"),
     "T1552.004": ("Unsecured Credentials: Private Keys", "Credential Access"),
@@ -142,6 +143,12 @@ def tag(kind: str, decoy: str, p: dict) -> tuple:
     elif kind == "breadcrumb_planted":
         sev = "high"
         summary = f"Breadcrumb planted: attacker is hunting {p.get('theme')} -> {p.get('path')}"
+    elif kind == "canary_aws":
+        tids, sev = ["T1078.004"], "critical"
+        summary = (f"Stolen AWS keys used: {p.get('aws_key_id')} called {p.get('service') or 'aws'} {p.get('action')} "
+                   f"from {p.get('opener_ip')}")
+        if p.get("seconds_after_download") is not None:
+            summary += f", {int(p['seconds_after_download'])} s after theft"
     elif kind in ("canary_dns", "canary_http", "canary_cred"):
         sev = "critical"
         via = {"canary_dns": "DNS lookup", "canary_http": "HTTP beacon", "canary_cred": "credential reuse"}[kind]

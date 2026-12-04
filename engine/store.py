@@ -95,6 +95,10 @@ class Store:
         for col in ("returning_of", "returning_ip"):  # added after the MVP: migrate older databases in place
             if col not in cols:
                 self.db.execute(f"ALTER TABLE sessions ADD COLUMN {col} TEXT")
+        tcols = {r[1] for r in self.db.execute("PRAGMA table_info(tokens)")}
+        for col in ("aws_key_id", "aws_secret"):
+            if col not in tcols:
+                self.db.execute(f"ALTER TABLE tokens ADD COLUMN {col} TEXT")
 
     # ---------- helpers ----------
     def _q(self, sql, args=()):
@@ -191,14 +195,23 @@ class Store:
         return [self.event_dict(r) for r in rows]
 
     # ---------- tokens ----------
-    def add_token(self, *, kind, filename, session_id, src_ip, cred_user=None, cred_pass=None) -> dict:
+    def add_token(self, *, kind, filename, session_id, src_ip, cred_user=None, cred_pass=None,
+                  aws_key_id=None, aws_secret=None) -> dict:
         tok = secrets.token_hex(5)
         with self.lock:
             self.db.execute(
-                "INSERT INTO tokens(token, kind, filename, session_id, src_ip, created, cred_user, cred_pass) VALUES (?,?,?,?,?,?,?,?)",
-                (tok, kind, filename, session_id, src_ip, time.time(), cred_user, cred_pass),
+                "INSERT INTO tokens(token, kind, filename, session_id, src_ip, created, cred_user, cred_pass, aws_key_id, aws_secret)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (tok, kind, filename, session_id, src_ip, time.time(), cred_user, cred_pass, aws_key_id, aws_secret),
             )
         return self.get_token(tok)
+
+    def token_by_aws_key(self, key_id):
+        """Bait files show the minted key and a '...PROD' sibling (same first 16 chars): both count."""
+        if not key_id or len(key_id) < 16:
+            return None
+        r = self._one("SELECT * FROM tokens WHERE aws_key_id=? OR substr(aws_key_id,1,16)=?", (key_id, key_id[:16]))
+        return dict(r) if r else None
 
     def get_token(self, tok):
         r = self._one("SELECT * FROM tokens WHERE token=?", (tok,))
