@@ -2,7 +2,7 @@
 import random
 import secrets
 import string
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 FIRST = ["Aarav", "Priya", "Rohan", "Ananya", "Vikram", "Sneha", "Karthik", "Divya", "Arjun", "Meera", "Rahul",
          "Kavya", "Siddharth", "Ishita", "Nikhil", "Pooja", "Aditya", "Neha", "Varun", "Lakshmi", "James", "Emma",
@@ -104,7 +104,7 @@ def sql_dump(table: str, tok: dict) -> str:
         "UNLOCK TABLES;",
         "",
         f"-- backup service account: {tok.get('cred_user')} / {tok.get('cred_pass')} (ops-db-01.corp.lan:2222)",
-        f"-- Dump completed on {datetime.utcnow():%Y-%m-%d %H:%M:%S}",
+        f"-- Dump completed on {datetime.now(UTC):%Y-%m-%d %H:%M:%S}",
         "",
     ]
     return "\n".join(out)

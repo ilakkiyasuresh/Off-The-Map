@@ -15,6 +15,7 @@ import socket
 import time
 
 import asyncssh
+
 import bait
 import persona
 from client import emit, emit_wait, improvise, mint_token
