@@ -141,6 +141,8 @@ New settings (all optional, in `.env`):
 | `OTM_DECOY_HOSTNAMES`, `OTM_SSH_BANNERS`, `OTM_WEB_BANNERS` | built-in lists | comma lists to rotate through |
 | `OTM_SMB_NAME` | `FIN-FS01` | NetBIOS name of the SMB decoy |
 | `CF_ZONE_ID`, `AWS_REGION`, `AWS_WAF_IPSET_ID`, `AWS_WAF_IPSET_NAME` | placeholders | only fill in the dry-run requests |
+| `OTM_DASHBOARD_TOKEN` | empty (off) | require a token for the dashboard API; open `http://localhost:8000/?token=<value>` once |
+| `OTM_RATE_API`, `OTM_RATE_PUBLIC` | `600`, `120` | requests per minute per IP on `/api/*` and on the public canary endpoints |
 
 ## Notes and limits
 
@@ -154,9 +156,42 @@ New settings (all optional, in `.env`):
   FastAPI's telemetry on a fresh build.
 - Canary tokens only receive a DNS lookup or HTTP ping. Nothing ever runs on the attacker's machine.
 
+## Testing
+
+| Check | Command | What it covers |
+|-------|---------|----------------|
+| Unit + API tests, lint (no Docker, ~10 s) | `sh scripts/test.sh` | 71 pytest tests (intent tagging, dossier evidence validation, block safety checks, fingerprints, store, rate limits, auth, HTTP API end to end, bait files, fake filesystem, SQLi detector), `ruff`, dashboard `eslint` + `tsc` |
+| End-to-end self-test (stack running) | `sh scripts/selftest.sh` | 46 checks: probes every decoy like an attacker, runs the scripted attack with auto-block, the returning attacker, and verifies every event, ATT&CK tag, block and dry run |
+| CI | `.github/workflows/ci.yml` | runs both of the above on every push |
+
+Install the test tools with `pip install -r engine/requirements-dev.txt -r decoys/requirements.txt` and `cd dashboard && npm ci`.
+
+## Accessibility
+
+The dashboard targets WCAG 2.1 AA and scans clean with axe-core (0 violations, including the replay,
+timeline, threat profile and block preview views):
+
+- Skip link, one `h1`, labelled regions for every panel, `main` / `header` / `footer` landmarks.
+- Everything clickable is a real `button`: sessions, bait files, feed rows, ATT&CK techniques, evidence
+  links and alerts all work with Tab, Enter and Space, with a visible focus ring.
+- Live updates are announced: connection and attack status (`role="status"`), the activity feed
+  (`role="log"`), alerts (`aria-live="assertive"`, dismissible), replay state.
+- Severity and status never rely on colour alone: shapes (◆ ▲ ●), icons (✓ ⚑ ⛔) and screen-reader text.
+- Text meets AA contrast; the terminal replay uses xterm's screen-reader mode.
+- Honours `prefers-reduced-motion` and Windows high-contrast (`forced-colors`).
+- Decoy pages keep their look but use proper labels, landmarks and table headers, so they stay
+  realistic and usable.
+
+## Security
+
+See [SECURITY.md](SECURITY.md): what is deliberately fake bait, how the real parts are protected
+(containment, input validation, rate limits, security headers, optional dashboard token, pinned
+dependencies), and how to report a problem.
+
 ## Dev loop
 
 ```bash
 cd dashboard && npm install && npm run dev     # http://localhost:5173, proxies /api and /ws to :8000
 docker compose up --build engine decoy-web     # rebuild one service after a change
+cd dashboard && npm run lint && npm run typecheck   # eslint (incl. jsx-a11y) + TypeScript
 ```
