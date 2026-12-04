@@ -22,6 +22,9 @@ TECHNIQUES = {
     "T1552.001": ("Unsecured Credentials: Credentials In Files", "Credential Access"),
     "T1552.004": ("Unsecured Credentials: Private Keys", "Credential Access"),
     "T1021.004": ("Remote Services: SSH", "Lateral Movement"),
+    "T1021.002": ("Remote Services: SMB/Windows Admin Shares", "Lateral Movement"),
+    "T1135": ("Network Share Discovery", "Discovery"),
+    "T1039": ("Data from Network Shared Drive", "Collection"),
     "T1059.004": ("Command and Scripting Interpreter: Unix Shell", "Execution"),
     "T1053.003": ("Scheduled Task/Job: Cron", "Persistence"),
     "T1548.003": ("Abuse Elevation Control: Sudo", "Privilege Escalation"),
@@ -110,6 +113,8 @@ def tag(kind: str, decoy: str, p: dict) -> tuple:
         tids, sev = ["T1078"], "high"
         if decoy == "ssh":
             tids.append("T1021.004")
+        if decoy == "smb":
+            tids.append("T1021.002")
         summary = f"Login succeeded on {decoy} as {p.get('username')!r} ({p.get('method', 'password')})"
     elif kind == "sqli":
         tids, sev = ["T1190"], "high"
@@ -146,6 +151,23 @@ def tag(kind: str, decoy: str, p: dict) -> tuple:
     elif kind == "returning_attacker":
         sev = "critical" if p.get("old_status") == "blocked" else "high"
         summary = f"Returning attacker (was {p.get('old_ip')}): same fingerprint as {p.get('old_session')}"
+    elif kind == "smb_connect":
+        tids, sev = ["T1021.002"], "low"
+        summary = f"SMB connection to file server {p.get('server', '')}".rstrip()
+    elif kind == "smb_share":
+        tids, sev = ["T1021.002", "T1039"], "medium"
+        summary = f"Opened share \\\\{p.get('share')}"
+    elif kind == "smb_list":
+        if p.get("share") == "IPC$":
+            tids, sev = ["T1135"], "medium"
+            summary = "Enumerated the file server's shares"
+        else:
+            tids, sev = ["T1039", "T1083"], "medium"
+            n = len(p.get("files") or [])
+            summary = f"Listed \\\\{p.get('share')}{p.get('path', '')} ({n} items)"
+    elif kind == "smb_download":
+        tids, sev = ["T1039", "T1041"], ("critical" if p.get("bait") else "high")
+        summary = f"Downloaded {p.get('filename')} from \\\\{p.get('share')} share" + (f" (tracker {p.get('token')})" if p.get("token") else "")
     elif kind == "honeytoken_used":
         tids, sev = ["T1078"], "critical"
         summary = f"Attacker used a planted admin account in the real app ({p.get('username')!r})"

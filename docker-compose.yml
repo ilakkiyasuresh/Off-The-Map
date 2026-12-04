@@ -4,9 +4,10 @@ name: off-the-map
 #
 #   host :8080  -> gateway -> decoy-web   (Acme Ops Console + DB browser)        [lure]
 #   host :2222  -> gateway -> decoy-ssh   (emulated shell, fake filesystem)        [lure]
+#   host :1445  -> gateway -> decoy-smb   (fake Windows file share: Finance, HR, Backups) [lure]
 #   host :8088  -> gateway -> realapp     (the "real" app the block protects)
 #   host :8000  -> engine                 (dashboard, API, canary HTTP beacon)
-#   host :5353/udp -> canary-dns          (bait files phone home here)
+#   host :15353/udp -> canary-dns         (bait files phone home here; 15353 because Windows uses 5353)
 #
 # Containment: decoys live on `trap`, an internal network with no route out. They are emulators:
 # nothing an attacker types is executed. Read-only root, no capabilities, no new privileges,
@@ -67,6 +68,17 @@ services:
     networks: [trap]
     depends_on: { engine: { condition: service_healthy } }
 
+  decoy-smb:
+    build: ./decoys
+    <<: *hardened
+    command: ["python", "-u", "smb.py"]
+    environment:
+      <<: *common-env
+      OTM_PROXY_PROTOCOL: "1"
+      SMB_SERVER_NAME: ${OTM_SMB_NAME:-FIN-FS01}
+    networks: [trap]
+    depends_on: { engine: { condition: service_healthy } }
+
   canary-dns:
     build: ./canary-dns
     <<: *hardened
@@ -90,11 +102,11 @@ services:
     build: ./gateway
     environment:
       <<: *common-env
-      GATEWAY_ROUTES: "80=http:realapp:8000,8080=http:decoy-web:8080,2222=tcp:decoy-ssh:2222"
+      GATEWAY_ROUTES: "80=http:realapp:8000,8080=http:decoy-web:8080,2222=tcp:decoy-ssh:2222,445=tcp:decoy-smb:4445"
     cap_add: [NET_ADMIN]   # only to manage its own nftables block rules
-    ports: ["8088:80", "8080:8080", "2222:2222"]
+    ports: ["8088:80", "8080:8080", "2222:2222", "1445:445"]   # SMB on host 1445: Windows owns 445
     networks: [edge, edge2, trap, backend]
-    depends_on: [decoy-web, decoy-ssh, realapp]
+    depends_on: [decoy-web, decoy-ssh, decoy-smb, realapp]
     restart: unless-stopped
 
   # Scripted attacker for the demo:  docker compose --profile demo run --rm attacker
@@ -105,6 +117,7 @@ services:
       TARGET: gateway
       WEB_PORT: "8080"
       SSH_PORT: "2222"
+      SMB_PORT: "445"
       APP_PORT: "80"
       DNS_HOST: canary-dns
       DNS_PORT: "5353"

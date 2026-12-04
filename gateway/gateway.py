@@ -20,7 +20,7 @@ log = logging.getLogger("otm.gateway")
 
 ENGINE = os.environ.get("OTM_ENGINE_URL", "http://engine:8000")
 KEY = os.environ.get("OTM_INTERNAL_KEY", "change-me")
-ROUTES = os.environ.get("GATEWAY_ROUTES", "80=http:realapp:8000,8080=http:decoy-web:8080,2222=tcp:decoy-ssh:2222")
+ROUTES = os.environ.get("GATEWAY_ROUTES", "80=http:realapp:8000,8080=http:decoy-web:8080,2222=tcp:decoy-ssh:2222,445=tcp:decoy-smb:4445")
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers", "transfer-encoding", "upgrade", "host", "content-length"}
 
 blocked: dict = {}        # ip -> block id
