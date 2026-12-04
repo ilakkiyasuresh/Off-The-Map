@@ -13,6 +13,8 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import fingerprint
+import fingerprint as fp_mod
 import gemini
 import intent
 import response as resp
@@ -68,6 +70,39 @@ def check_key(key: Optional[str]):
 
 # ------------------------------------------------------------------ core recording
 _recent_canary: dict = {}
+_profiles: dict = {}  # session id -> behavioural fingerprint (see fingerprint.py)
+
+
+def profile(sid: str) -> dict:
+    if sid not in _profiles:  # rebuild after an engine restart
+        prof = fp_mod.new_profile()
+        for e in store.events(sid, limit=5000):
+            fp_mod.update(prof, e)
+        _profiles[sid] = prof
+    return _profiles[sid]
+
+
+async def check_returning(sid: str):  # noqa: E302
+    """Link a session from a new IP to an earlier attacker with the same fingerprint."""
+    s = store.get_session(sid)
+    if not s or s.get("returning_of"):
+        return
+    mine = profile(sid)
+    best = None
+    for o in store.list_sessions(200):
+        if o["id"] == sid or o["src_ip"] == s["src_ip"] or o["first_seen"] > s["first_seen"] or o.get("returning_of") == sid:
+            continue
+        sc, why = fp_mod.score(mine, profile(o["id"]))
+        rank = (sc, o["status"] == "blocked", o["last_seen"])
+        if sc >= fp_mod.MIN_SCORE and (best is None or rank > best[0]):
+            best = (rank, o, why)
+    if not best:
+        return
+    _, o, why = best
+    store.update_session(sid, returning_of=o["id"], returning_ip=o["src_ip"])
+    await record("engine", s["src_ip"], "returning_attacker",
+                 {"old_ip": o["src_ip"], "old_session": o["id"], "old_status": o["status"], "score": best[0][0],
+                  "matched": why}, session_id=sid)
 
 
 async def record(decoy: str, src_ip: str, kind: str, payload: dict, fingerprint: Optional[str] = None,
@@ -79,6 +114,9 @@ async def record(decoy: str, src_ip: str, kind: str, payload: dict, fingerprint:
     ev = store.add_event(ts=ts, session_id=session_id, src_ip=src_ip, decoy=decoy, kind=kind, severity=sev,
                          summary=summary, payload=payload, techniques=techs, fingerprint=fingerprint)
     await broadcast({"type": "event", "event": ev, "session": store.get_session(session_id), "stats": store.stats()})
+    if kind != "returning_attacker" and decoy not in ("engine", "gateway", "canary"):
+        fp_mod.update(profile(session_id), ev)
+        await check_returning(session_id)
     return ev
 
 
@@ -235,7 +273,7 @@ async def api_session(sid: str):
     s = store.get_session(sid)
     if not s:
         raise HTTPException(404)
-    return s
+    return {**s, "fingerprint": fp_mod.summary(profile(sid))}
 
 
 @app.get("/api/events")
@@ -368,6 +406,7 @@ async def dossier_get(sid: str):
 async def api_reset():
     store.reset()
     _recent_canary.clear()
+    _profiles.clear()
     await broadcast({"type": "reset"})
     return {"ok": True}
 

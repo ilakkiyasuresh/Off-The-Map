@@ -163,12 +163,38 @@ def phase_open_bait():
     open_bait(str(LOOT / "customers_backup.sql"))
 
 
+def my_ip() -> str:
+    s = socket.create_connection((T, SSH_PORT), timeout=5)
+    ip = s.getsockname()[0]
+    s.close()
+    return ip
+
+
+def phase_return(s, creds):
+    say(f"\n[R] Same attacker, new address ({my_ip()}): straight back to the loot", "b")
+    for path in ["/robots.txt", "/.env", "/admin"]:
+        r = s.get(WEB + path, allow_redirects=False, timeout=5)
+        say(f"  GET {path:<16} {r.status_code}", "d")
+        pause(0.3)
+    c = paramiko.SSHClient()
+    c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    c.connect(T, SSH_PORT, creds[0], creds[1], look_for_keys=False, allow_agent=False, timeout=10)
+    for cmd in ["whoami", "cat .aws/credentials", "ls -la backups"]:
+        typed(cmd)
+        _, out, _ = c.exec_command(cmd, timeout=25)
+        for ln in out.read().decode(errors="replace").splitlines()[:6]:
+            print("  " + ln)
+        pause(0.6)
+    c.close()
+
+
 def phase_wait_block(auto: bool):
     say("\n[6] Attacker keeps poking the real app. Defender: click BLOCK on the dashboard.", "b")
     if auto:
         pause(2)
         sessions = requests.get(ENGINE + "/api/sessions", timeout=5).json()
-        me = next(s for s in sessions if "ssh" in s["decoys"])
+        ip = my_ip()
+        me = next((s for s in sessions if s["src_ip"] == ip), None) or next(s for s in sessions if "ssh" in s["decoys"])
         r = requests.post(f"{ENGINE}/api/sessions/{me['id']}/block", timeout=5)
         say(f"  (auto-block) defender clicked Block on {me['id']} ({me['src_ip']}): HTTP {r.status_code}", "y")
     t0 = time.time()
@@ -188,6 +214,7 @@ if __name__ == "__main__":
     ap.add_argument("--auto-block", action="store_true", help="also click Block via the API")
     ap.add_argument("--fast", action="store_true", help="no dramatic pauses")
     ap.add_argument("--skip-bait", action="store_true")
+    ap.add_argument("--returning", action="store_true", help="short run: the same attacker back from a new IP")
     args = ap.parse_args()
     SPEED = 0.2 if args.fast else 1.0
     for _ in range(30):
@@ -199,6 +226,10 @@ if __name__ == "__main__":
             time.sleep(2)
     s = requests.Session()
     s.headers["User-Agent"] = "Mozilla/5.0 (X11; Kali Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
+    if args.returning:
+        phase_return(s, ("deploy", "D3ploy!2024"))
+        phase_wait_block(args.auto_block)
+        sys.exit(0)
     phase_recon(s)
     phase_login(s)
     creds = phase_loot(s)

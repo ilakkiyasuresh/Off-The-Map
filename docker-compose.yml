@@ -93,7 +93,7 @@ services:
       GATEWAY_ROUTES: "80=http:realapp:8000,8080=http:decoy-web:8080,2222=tcp:decoy-ssh:2222"
     cap_add: [NET_ADMIN]   # only to manage its own nftables block rules
     ports: ["8088:80", "8080:8080", "2222:2222"]
-    networks: [edge, trap, backend]
+    networks: [edge, edge2, trap, backend]
     depends_on: [decoy-web, decoy-ssh, realapp]
     restart: unless-stopped
 
@@ -113,8 +113,27 @@ services:
     volumes: ["./loot:/demo/loot"]
     networks: [edge, mgmt]
 
+  # The same attacker coming back from a NEW address (returning-attacker demo):
+  #   docker compose --profile demo run --rm attacker-return --fast
+  attacker-return:
+    profiles: [demo]
+    build: ./demo
+    command: ["--returning"]
+    environment:
+      TARGET: gateway
+      WEB_PORT: "8080"
+      SSH_PORT: "2222"
+      APP_PORT: "80"
+      DNS_HOST: canary-dns
+      DNS_PORT: "5353"
+      ENGINE: http://engine:8000
+      CANARY_DOMAIN: ${OTM_CANARY_DOMAIN:-cnry.offthemap.lan}
+    volumes: ["./loot:/demo/loot"]
+    networks: [edge2, mgmt]
+
 networks:
   edge: {}                    # where attackers and the gateway meet
+  edge2: {}                   # a second attacker subnet (returning attacker gets a different IP)
   trap: { internal: true }    # decoys + engine, no route to the internet
   backend: { internal: true } # gateway -> real app only
   mgmt: {}                    # dashboard, canary DNS, engine egress for the optional LLM call
