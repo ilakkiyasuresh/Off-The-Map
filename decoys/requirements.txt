@@ -4,3 +4,5 @@ jinja2
 python-multipart
 httpx==0.29.0
 asyncssh==2.24.2
+impacket==0.13.1
+opentelemetry-api==1.45.3  # 1.46.0 breaks fastapi 0.165.1 telemetry (get_logger signature)
