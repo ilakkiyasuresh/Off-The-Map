@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Mirage event (what every decoy sends to POST /internal/event)",
+  "type": "object",
+  "required": ["decoy", "src_ip", "kind"],
+  "properties": {
+    "decoy": { "enum": ["web", "ssh", "canary", "gateway", "engine"] },
+    "src_ip": { "type": "string", "description": "the attacker's real address (the gateway passes it through)" },
+    "kind": {
+      "enum": ["http_request", "auth_fail", "auth_success", "sqli", "db_browse", "db_query", "download", "bait_access",
+               "ssh_connect", "command", "breadcrumb_planted", "canary_dns", "canary_http", "canary_cred",
+               "block_applied", "block_enforced", "refused"]
+    },
+    "payload": { "type": "object", "description": "kind-specific fields, e.g. command: {cmd, output, cwd, prompt, user}" },
+    "fingerprint": { "type": ["string", "null"], "description": "ua:<user agent> or ssh:<client banner>; used to stitch sessions" }
+  },
+  "$comment": "The engine adds id, ts, session_id, severity, summary and ATT&CK techniques when it stores the event."
+}

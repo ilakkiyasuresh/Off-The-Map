@@ -1,0 +1,360 @@
+"""Mirage engine: collector + event store + intent engine + response + dashboard API."""
+import asyncio
+import base64
+import json
+import logging
+import os
+import time
+from pathlib import Path
+from typing import Optional
+
+from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+import intent
+import response as resp
+from store import Store
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+log = logging.getLogger("mirage.engine")
+
+DB_PATH = os.environ.get("MIRAGE_DB", "/data/mirage.db")
+INTERNAL_KEY = os.environ.get("MIRAGE_INTERNAL_KEY", "change-me")
+CANARY_DOMAIN = os.environ.get("MIRAGE_CANARY_DOMAIN", "cnry.mirage.lan")
+BEACON_BASE = os.environ.get("MIRAGE_BEACON_BASE", "http://localhost:8000")
+STATIC_DIR = os.environ.get("MIRAGE_STATIC", str(Path(__file__).parent / "static"))
+
+Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+store = Store(DB_PATH)
+app = FastAPI(title="Mirage engine")
+
+# ------------------------------------------------------------------ live fan-out
+clients: set = set()
+
+
+async def broadcast(msg: dict):
+    data = json.dumps(msg)
+    dead = []
+    for ws in list(clients):
+        try:
+            await ws.send_text(data)
+        except Exception:
+            dead.append(ws)
+    for ws in dead:
+        clients.discard(ws)
+
+
+@app.websocket("/ws")
+async def ws_endpoint(ws: WebSocket):
+    await ws.accept()
+    clients.add(ws)
+    try:
+        await ws.send_text(json.dumps({"type": "hello", "stats": store.stats()}))
+        while True:
+            await ws.receive_text()  # keepalive pings from the dashboard
+    except WebSocketDisconnect:
+        pass
+    finally:
+        clients.discard(ws)
+
+
+def check_key(key: Optional[str]):
+    if key != INTERNAL_KEY:
+        raise HTTPException(401, "bad internal key")
+
+
+# ------------------------------------------------------------------ core recording
+_recent_canary: dict = {}
+
+
+async def record(decoy: str, src_ip: str, kind: str, payload: dict, fingerprint: Optional[str] = None,
+                 session_id: Optional[str] = None, ts: Optional[float] = None) -> dict:
+    ts = ts or time.time()
+    if session_id is None:
+        session_id = store.session_for(src_ip, ts)["id"]
+    sev, summary, techs = intent.tag(kind, decoy, payload)
+    ev = store.add_event(ts=ts, session_id=session_id, src_ip=src_ip, decoy=decoy, kind=kind, severity=sev,
+                         summary=summary, payload=payload, techniques=techs, fingerprint=fingerprint)
+    await broadcast({"type": "event", "event": ev, "session": store.get_session(session_id), "stats": store.stats()})
+    return ev
+
+
+async def fire_canary(token: str, via: str, opener_ip: str, extra: dict) -> Optional[dict]:
+    tok = store.get_token(token)
+    if not tok:
+        return None
+    key = (token, via)
+    now = time.time()
+    if now - _recent_canary.get(key, 0) < 10:  # resolvers retry and ask for A + AAAA
+        return None
+    _recent_canary[key] = now
+    tok = store.fire_token(token, opener_ip, via)
+    payload = {"token": token, "filename": tok["filename"], "opener_ip": opener_ip,
+               "seconds_after_download": now - tok["created"], "downloaded_by": tok["src_ip"], **extra}
+    ev = await record("canary", opener_ip, via, payload, session_id=tok["session_id"])
+    await broadcast({"type": "token", "token": tok})
+    return ev
+
+
+# ------------------------------------------------------------------ internal API (decoys, DNS, gateway)
+class IngestEvent(BaseModel):
+    decoy: str
+    src_ip: str
+    kind: str
+    payload: dict = Field(default_factory=dict)
+    fingerprint: Optional[str] = None
+
+
+@app.post("/internal/event")
+async def ingest(ev: IngestEvent, x_mirage_key: Optional[str] = Header(None)):
+    check_key(x_mirage_key)
+    if ev.kind in ("canary_dns", "canary_http"):
+        out = await fire_canary(ev.payload.get("token", ""), ev.kind, ev.src_ip, ev.payload)
+        return {"ok": out is not None}
+    out = await record(ev.decoy, ev.src_ip, ev.kind, ev.payload, ev.fingerprint)
+    # Credential reuse: a username minted inside a bait file showing up at any login is a canary.
+    if ev.kind in ("auth_fail", "auth_success"):
+        tok = store.token_by_cred(ev.payload.get("username", ""))
+        if tok:
+            await fire_canary(tok["token"], "canary_cred", ev.src_ip, {"where": ev.decoy})
+    return {"ok": True, "event_id": out["id"], "session_id": out["session_id"]}
+
+
+class TokenReq(BaseModel):
+    src_ip: str
+    kind: str
+    filename: str
+    with_cred: bool = False
+
+
+@app.post("/internal/token")
+async def mint_token(req: TokenReq, x_mirage_key: Optional[str] = Header(None)):
+    check_key(x_mirage_key)
+    sess = store.session_for(req.src_ip, time.time())
+    cred_user = cred_pass = None
+    if req.with_cred:
+        import secrets
+        cred_user = "svc_backup_" + secrets.token_hex(2)
+        cred_pass = "Bk!" + secrets.token_urlsafe(9)
+    tok = store.add_token(kind=req.kind, filename=req.filename, session_id=sess["id"], src_ip=req.src_ip,
+                          cred_user=cred_user, cred_pass=cred_pass)
+    await broadcast({"type": "token", "token": tok})
+    return {**tok, "hostname": f"{tok['token']}.{CANARY_DOMAIN}", "beacon_url": f"{BEACON_BASE}/t/{tok['token']}.gif"}
+
+
+@app.get("/internal/blocks")
+async def internal_blocks(x_mirage_key: Optional[str] = Header(None)):
+    check_key(x_mirage_key)
+    return [{"id": b["id"], "ip": b["ip"], "expires": b["expires"], "session_id": b["session_id"]}
+            for b in store.list_blocks(active_only=True)]
+
+
+class Ack(BaseModel):
+    method: str
+
+
+@app.post("/internal/blocks/{bid}/ack")
+async def block_ack(bid: int, ack: Ack, x_mirage_key: Optional[str] = Header(None)):
+    check_key(x_mirage_key)
+    b = store.get_block(bid)
+    if not b or b["status"] == "enforced":
+        return {"ok": True}
+    store.update_block(bid, status="enforced", method=ack.method, enforced_at=time.time())
+    await record("gateway", b["ip"], "block_enforced", {"ip": b["ip"], "method": ack.method, "block_id": bid},
+                 session_id=b["session_id"])
+    await broadcast({"type": "block", "block": store.get_block(bid)})
+    return {"ok": True}
+
+
+class Refused(BaseModel):
+    ip: str
+    count: int
+
+
+@app.post("/internal/refused")
+async def refused(r: Refused, x_mirage_key: Optional[str] = Header(None)):
+    check_key(x_mirage_key)
+    blocks = [b for b in store.list_blocks(active_only=True) if b["ip"] == r.ip]
+    if not blocks:
+        return {"ok": False}
+    sid = blocks[-1]["session_id"]
+    s = store.get_session(sid)
+    if s and r.count > s["refused_attempts"]:
+        store.update_session(sid, refused_attempts=r.count)
+        await record("gateway", r.ip, "refused", {"ip": r.ip, "count": r.count}, session_id=sid)
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ canary HTTP beacon (public)
+GIF = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
+
+
+@app.get("/t/{token}.gif")
+async def beacon(token: str, request: Request):
+    ip = request.headers.get("x-forwarded-for", request.client.host).split(",")[0].strip()
+    await fire_canary(token, "canary_http", ip, {"user_agent": request.headers.get("user-agent", "")})
+    return Response(GIF, media_type="image/gif", headers={"Cache-Control": "no-store"})
+
+
+# ------------------------------------------------------------------ dashboard API
+@app.get("/api/stats")
+async def api_stats():
+    return store.stats()
+
+
+@app.get("/api/sessions")
+async def api_sessions():
+    return store.list_sessions()
+
+
+@app.get("/api/sessions/{sid}")
+async def api_session(sid: str):
+    s = store.get_session(sid)
+    if not s:
+        raise HTTPException(404)
+    return s
+
+
+@app.get("/api/events")
+async def api_events(session_id: Optional[str] = None, limit: int = 300, after_id: int = 0):
+    return store.events(session_id, limit=limit, after_id=after_id)
+
+
+@app.get("/api/sessions/{sid}/cast")
+async def api_cast(sid: str):
+    """The SSH part of a session as an asciicast v2 file (plays in asciinema)."""
+    evs = [e for e in store.events(sid, limit=5000) if e["decoy"] == "ssh" and e["kind"] == "command"]
+    if not evs:
+        raise HTTPException(404, "no terminal activity")
+    t0 = evs[0]["ts"] - 0.5
+    lines = [json.dumps({"version": 2, "width": 120, "height": 32, "timestamp": int(t0), "title": f"Mirage {sid}"})]
+    for e in evs:
+        p = e["payload"]
+        t = e["ts"] - t0
+        lines.append(json.dumps([round(t - 0.3, 3), "o", p.get("prompt", "$ ")]))
+        lines.append(json.dumps([round(t - 0.2, 3), "o", p.get("cmd", "") + "\r\n"]))
+        if p.get("output"):
+            lines.append(json.dumps([round(t, 3), "o", p["output"].replace("\n", "\r\n")]))
+    return PlainTextResponse("\n".join(lines) + "\n", media_type="application/x-asciicast",
+                             headers={"Content-Disposition": f'attachment; filename="{sid}.cast"'})
+
+
+@app.get("/api/tokens")
+async def api_tokens():
+    return store.list_tokens()
+
+
+@app.get("/api/blocks")
+async def api_blocks():
+    return store.list_blocks()
+
+
+@app.get("/api/attack")
+async def api_attack():
+    return {"tactics": intent.TACTICS,
+            "techniques": [{"id": k, "name": v[0], "tactic": v[1]} for k, v in intent.TECHNIQUES.items()]}
+
+
+@app.post("/api/sessions/{sid}/block/preview")
+async def block_preview(sid: str):
+    s = store.get_session(sid)
+    if not s:
+        raise HTTPException(404)
+    return resp.build_rule(s["src_ip"], sid)
+
+
+@app.post("/api/sessions/{sid}/block")
+async def block_apply(sid: str):
+    s = store.get_session(sid)
+    if not s:
+        raise HTTPException(404)
+    rule = resp.build_rule(s["src_ip"], sid)
+    if not rule["allowed"]:
+        return JSONResponse({"error": "safety check failed", "rule": rule}, status_code=409)
+    existing = [b for b in store.list_blocks(active_only=True) if b["ip"] == s["src_ip"]]
+    if existing:
+        return {"block": existing[0], "already": True}
+    b = store.add_block(session_id=sid, ip=s["src_ip"], ttl_s=rule["ttl_s"], rule=rule)
+    now = time.time()
+    store.update_session(sid, status="blocked", blocked_at=now)
+    await record("engine", s["src_ip"], "block_applied",
+                 {"ip": s["src_ip"], "ttl_h": rule["ttl_s"] // 3600, "block_id": b["id"],
+                  "time_to_block_s": round(now - s["first_seen"], 1)}, session_id=sid)
+    await broadcast({"type": "block", "block": b})
+    return {"block": b}
+
+
+@app.delete("/api/blocks/{bid}")
+async def block_remove(bid: int):
+    b = store.get_block(bid)
+    if not b:
+        raise HTTPException(404)
+    store.update_block(bid, status="removed")
+    if b["session_id"]:
+        store.update_session(b["session_id"], status="active")
+    await broadcast({"type": "block", "block": store.get_block(bid)})
+    return {"ok": True}
+
+
+_dossier_jobs: dict = {}
+
+
+async def _llm_job(sid: str):
+    s = store.get_session(sid)
+    evs = store.events(sid, limit=5000)
+    d = await asyncio.to_thread(intent.llm_dossier, s, evs)
+    if d:
+        d, dropped = intent.validate(d, evs)
+        d["dropped_claims"] = dropped
+        store.save_dossier(sid, "claude", len(evs), d)
+        await broadcast({"type": "dossier", "session_id": sid, "dossier": store.get_dossier(sid)})
+    else:
+        await broadcast({"type": "dossier_llm_unavailable", "session_id": sid})
+    _dossier_jobs.pop(sid, None)
+
+
+@app.post("/api/sessions/{sid}/dossier")
+async def dossier_make(sid: str):
+    s = store.get_session(sid)
+    if not s:
+        raise HTTPException(404)
+    evs = store.events(sid, limit=5000)
+    cached = store.get_dossier(sid)
+    if cached and cached["source"] == "claude" and cached["event_count"] == len(evs):
+        return {**cached, "llm_pending": False}  # cached demo output: no second call
+    d = intent.rule_dossier(s, evs)
+    d, _ = intent.validate(d, evs)
+    store.save_dossier(sid, "rules", len(evs), d)
+    pending = False
+    if sid not in _dossier_jobs and os.environ.get("MIRAGE_DISABLE_LLM") != "1" and \
+            (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
+        _dossier_jobs[sid] = asyncio.create_task(_llm_job(sid))
+        pending = True
+    return {**store.get_dossier(sid), "llm_pending": pending}
+
+
+@app.get("/api/sessions/{sid}/dossier")
+async def dossier_get(sid: str):
+    d = store.get_dossier(sid)
+    if not d:
+        return None
+    return {**d, "llm_pending": sid in _dossier_jobs}
+
+
+@app.post("/api/reset")
+async def api_reset():
+    store.reset()
+    _recent_canary.clear()
+    await broadcast({"type": "reset"})
+    return {"ok": True}
+
+
+@app.get("/healthz")
+async def healthz():
+    return {"ok": True}
+
+
+if Path(STATIC_DIR).is_dir():
+    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="dashboard")

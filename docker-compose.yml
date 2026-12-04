@@ -1,0 +1,115 @@
+# Mirage: Living Hacker Trap. One command:  docker compose up --build
+#
+#   host :8080  -> gateway -> decoy-web   (Acme Ops Console + DB browser)        [lure]
+#   host :2222  -> gateway -> decoy-ssh   (emulated shell, fake filesystem)        [lure]
+#   host :8088  -> gateway -> realapp     (the "real" app the block protects)
+#   host :8000  -> engine                 (dashboard, API, canary HTTP beacon)
+#   host :5353/udp -> canary-dns          (bait files phone home here)
+#
+# Containment: decoys live on `trap`, an internal network with no route out. They are emulators:
+# nothing an attacker types is executed. Read-only root, no capabilities, no new privileges,
+# CPU/memory/PID limits. Only the gateway publishes their ports.
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:size=16m"]
+  pids_limit: 128
+  mem_limit: 256m
+  cpus: 0.5
+  restart: unless-stopped
+
+x-common-env: &common-env
+  MIRAGE_ENGINE_URL: http://engine:8000
+  MIRAGE_INTERNAL_KEY: ${MIRAGE_INTERNAL_KEY:-mirage-dev-key-change-me}
+
+services:
+  engine:
+    build: { context: ., dockerfile: engine/Dockerfile }
+    environment:
+      <<: *common-env
+      MIRAGE_DB: /data/mirage.db
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      MIRAGE_ALLOWLIST: ${MIRAGE_ALLOWLIST:-}
+      MIRAGE_PROTECTED: ${MIRAGE_PROTECTED:-}
+      MIRAGE_BEACON_BASE: ${MIRAGE_BEACON_BASE:-http://localhost:8000}
+      MIRAGE_CANARY_DOMAIN: ${MIRAGE_CANARY_DOMAIN:-cnry.mirage.lan}
+    volumes: [mirage-data:/data]
+    ports: ["8000:8000"]
+    networks: [trap, mgmt]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 5s
+      retries: 20
+
+  decoy-web:
+    build: ./decoys
+    <<: *hardened
+    environment: *common-env
+    networks: [trap]
+    depends_on: { engine: { condition: service_healthy } }
+
+  decoy-ssh:
+    build: ./decoys
+    <<: *hardened
+    command: ["python", "-u", "ssh.py"]
+    environment:
+      <<: *common-env
+      MIRAGE_PROXY_PROTOCOL: "1"
+      PYTHONWARNINGS: ignore
+    networks: [trap]
+    depends_on: { engine: { condition: service_healthy } }
+
+  canary-dns:
+    build: ./canary-dns
+    <<: *hardened
+    environment:
+      <<: *common-env
+      DNS_PORT: "5353"
+      MIRAGE_CANARY_DOMAIN: ${MIRAGE_CANARY_DOMAIN:-cnry.mirage.lan}
+    ports: ["5353:5353/udp", "5353:5353/tcp"]
+    networks: [mgmt]
+    depends_on: { engine: { condition: service_healthy } }
+
+  realapp:
+    build: ./realapp
+    <<: *hardened
+    networks: [backend]
+
+  gateway:
+    build: ./gateway
+    environment:
+      <<: *common-env
+      GATEWAY_ROUTES: "80=http:realapp:8000,8080=http:decoy-web:8080,2222=tcp:decoy-ssh:2222"
+    cap_add: [NET_ADMIN]   # only to manage its own nftables block rules
+    ports: ["8088:80", "8080:8080", "2222:2222"]
+    networks: [edge, trap, backend]
+    depends_on: [decoy-web, decoy-ssh, realapp]
+    restart: unless-stopped
+
+  # Scripted attacker for the demo:  docker compose --profile demo run --rm attacker
+  attacker:
+    profiles: [demo]
+    build: ./demo
+    environment:
+      TARGET: gateway
+      WEB_PORT: "8080"
+      SSH_PORT: "2222"
+      APP_PORT: "80"
+      DNS_HOST: canary-dns
+      DNS_PORT: "5353"
+      ENGINE: http://engine:8000
+      CANARY_DOMAIN: ${MIRAGE_CANARY_DOMAIN:-cnry.mirage.lan}
+    volumes: ["./loot:/demo/loot"]
+    networks: [edge, mgmt]
+
+networks:
+  edge: {}                    # where attackers and the gateway meet
+  trap: { internal: true }    # decoys + engine, no route to the internet
+  backend: { internal: true } # gateway -> real app only
+  mgmt: {}                    # dashboard, canary DNS, engine egress for the optional LLM call
+
+volumes:
+  mirage-data: {}

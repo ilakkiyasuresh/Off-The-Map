@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}Acme Ops Console{% endblock %}</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:#eef1f5;color:#1f2937}
+a{color:#1d4ed8;text-decoration:none}a:hover{text-decoration:underline}
+.top{background:#0f2a4a;color:#fff;display:flex;align-items:center;gap:24px;padding:0 20px;height:52px}
+.top .brand{font-weight:700;letter-spacing:.3px}.top .brand span{color:#7dd3fc}
+.top nav a{color:#cbd5e1;margin-right:16px}.top nav a.on{color:#fff;font-weight:600}
+.top .who{margin-left:auto;color:#cbd5e1;font-size:13px}
+.wrap{max-width:1100px;margin:24px auto;padding:0 16px}
+.card{background:#fff;border:1px solid #d8dee6;border-radius:6px;padding:18px 20px;margin-bottom:16px}
+h1{font-size:20px;margin:0 0 12px}h2{font-size:16px;margin:0 0 10px}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px solid #e5e7eb;padding:6px 8px;text-align:left;white-space:nowrap}
+th{background:#f3f4f6;font-weight:600}tr:hover td{background:#f9fafb}
+.btn{display:inline-block;background:#1d4ed8;color:#fff;border:0;border-radius:4px;padding:7px 14px;font-size:13px;cursor:pointer}
+.btn.gray{background:#6b7280}.muted{color:#6b7280;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+.stat{font-size:24px;font-weight:700}.ok{color:#059669}.warn{color:#b45309}
+code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}pre{background:#0b1220;color:#d1d5db;padding:12px;border-radius:4px;overflow:auto}
+textarea{width:100%;font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:8px;border:1px solid #cbd5e1;border-radius:4px}
+.err{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:8px 10px;border-radius:4px;margin-bottom:10px}
+.scroll{overflow-x:auto}
+</style></head><body>
+{% if user %}<div class="top"><div class="brand">ACME <span>Ops Console</span></div>
+<nav><a href="/admin" class="{{'on' if page=='home'}}">Overview</a><a href="/db" class="{{'on' if page=='db'}}">Database</a>
+<a href="/admin/settings" class="{{'on' if page=='settings'}}">Deployment</a></nav>
+<div class="who">signed in as <b>{{user}}</b> · <a href="/logout" style="color:#93c5fd">logout</a></div></div>{% endif %}
+{% block body %}{% endblock %}
+<div class="wrap muted">Acme Corp internal · build 4.12.7-prod · ops-web-02</div>
+</body></html>

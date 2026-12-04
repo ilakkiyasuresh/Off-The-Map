@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block body %}<div class="wrap">
+<h1>Database · acme_prod</h1>
+<div class="card"><h2>Tables</h2><table><tr><th>Table</th><th>Rows</th><th></th></tr>
+{% for t in tables %}<tr><td><a href="/db/table/{{t.name}}">{{t.name}}</a></td><td>{{"{:,}".format(t.rows)}}</td>
+<td><a class="btn gray" href="/db/table/{{t.name}}">Browse</a> <a class="btn" href="/db/export?table={{t.name}}">Export .sql</a></td></tr>{% endfor %}
+</table></div>
+<div class="card"><h2>SQL query</h2><form method="post" action="/db/query"><textarea name="q" rows="3">SELECT * FROM customers LIMIT 10;</textarea>
+<div style="margin-top:8px"><button class="btn">Run</button> <span class="muted">read-only user ops_ro</span></div></form></div>
+</div>{% endblock %}

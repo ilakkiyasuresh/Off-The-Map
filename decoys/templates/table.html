@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block body %}<div class="wrap">
+<h1>{{table}}</h1>
+{% if q %}<div class="card"><code>{{q}}</code></div>{% endif %}
+{% if err %}<div class="err">{{err}}</div>{% endif %}
+{% if rows %}<div class="card scroll"><div class="muted" style="margin-bottom:8px">Showing 1–{{rows|length}} of {{"{:,}".format(total)}} rows ·
+<a href="/db/export?table={{table}}">Export full table (.sql)</a></div>
+<table><tr>{% for c in cols %}<th>{{c}}</th>{% endfor %}</tr>
+{% for r in rows %}<tr>{% for c in cols %}<td>{{r[c]}}</td>{% endfor %}</tr>{% endfor %}</table></div>{% endif %}
+<a href="/db">← back to tables</a></div>{% endblock %}
